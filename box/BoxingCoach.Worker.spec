@@ -1,11 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
+import ssl
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 project_root = Path(SPECPATH).resolve()
 binaries = collect_dynamic_libs("imageio_ffmpeg")
 datas = [(str(project_root / "web"), "web")]
+runtime_certificates = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+if runtime_certificates.is_file():
+    datas.append((str(runtime_certificates), "."))
 datas += collect_data_files("imageio_ffmpeg", includes=["binaries/*"])
 
 analysis = Analysis(

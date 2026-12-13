@@ -9,23 +9,36 @@ export function classifyTrajectory(samples, baseline) {
   let upward = 0;
   let forward = 0;
   let maximumAngle = 0;
+  let lowest = baseline.y;
+  let upwardAngle = 180;
+  let lateralAngle = 180;
   for (const sample of samples) {
-    lateral = Math.max(lateral, Math.abs(sample.position.x - baseline.x));
-    upward = Math.max(upward, baseline.y - sample.position.y);
+    const sideways = Math.abs(sample.position.x - baseline.x);
+    if (sideways > lateral) {
+      lateral = sideways;
+      lateralAngle = sample.elbowAngle;
+    }
+    lowest = Math.max(lowest, sample.position.y);
+    const rise = lowest - sample.position.y;
+    if (rise > upward && sample.position.y < baseline.y - 0.05 && sample !== samples.at(-1)) {
+      upward = rise;
+      upwardAngle = sample.elbowAngle;
+    }
     forward = Math.max(forward, baseline.z - sample.position.z);
     maximumAngle = Math.max(maximumAngle, sample.elbowAngle);
   }
   const choices = [];
   if (forward >= 0.55 && maximumAngle >= 150 && upward < 0.55) choices.push('straight');
-  if (upward >= 0.6 && upward > lateral * 1.25 && maximumAngle < 150) choices.push('uppercut');
-  if (lateral >= 0.65 && lateral > upward * 1.25 && maximumAngle >= 65 && maximumAngle < 150) choices.push('hook');
+  if (upward >= 0.6 && upward > lateral * 1.25 && upwardAngle >= 45 && upwardAngle < 150) choices.push('uppercut');
+  if (lateral >= 0.65 && lateral > upward * 1.25 && lateralAngle >= 65 && lateralAngle < 150) choices.push('hook');
   if (choices.length !== 1) return null;
   const label = choices[0];
   if (label !== 'straight' && samples.some(sample => sample.projected?.angle >= 155 && sample.projected?.reach >= 0.97)) return null;
-  const form = label === 'straight' ? clamp((maximumAngle - 145) / 25) : clamp(1 - Math.abs(maximumAngle - 100) / 65);
+  const strikeAngle = label === 'straight' ? maximumAngle : label === 'hook' ? lateralAngle : upwardAngle;
+  const form = label === 'straight' ? clamp((strikeAngle - 145) / 25) : clamp(1 - Math.abs(strikeAngle - 100) / 65);
   const otherGuard = samples.every(sample => typeof sample.otherGuard === 'boolean') ? samples.filter(sample => sample.otherGuard).length / samples.length : null;
   const recovery = clamp(1 - distance(samples.at(-1).position, baseline) / 0.3);
-  return { label, confidence: Math.min(...samples.map(sample => sample.confidence)), quality: Math.round(100 * (0.4 * form + 0.3 * (otherGuard ?? 0) + 0.3 * recovery)), evidence: { lateral, upward, forward, maximumAngle, otherGuard, recovery }, start_ms: samples[0].timestamp, end_ms: samples.at(-1).timestamp };
+  return { label, confidence: Math.min(...samples.map(sample => sample.confidence)), quality: Math.round(100 * (0.4 * form + 0.3 * (otherGuard ?? 0) + 0.3 * recovery)), evidence: { lateral, upward, forward, maximumAngle, strikeAngle, otherGuard, recovery }, start_ms: samples[0].timestamp, end_ms: samples.at(-1).timestamp };
 }
 
 export class PunchRecognizer {
@@ -103,6 +116,15 @@ export class PunchRecognizer {
     const gap = frame.timestamp - this.lastTimestamp;
     this.lastTimestamp = frame.timestamp;
     const output = [];
+    if (!frame.valid && frame.reason === 'overlapping_hands' && gap <= 250) {
+      for (const hand of ['left', 'right']) {
+        const state = this.hands[hand];
+        if (!state.lastObserved || frame.timestamp - state.lastObserved.timestamp > 150) this.hands[hand] = {};
+        else state.interrupted = true;
+      }
+      output.push(...this.flush(frame.timestamp));
+      return output;
+    }
     if (!frame.valid || gap > 250) {
       output.push(...this.flush(frame.timestamp, true));
       this.invalidate();
@@ -111,12 +133,18 @@ export class PunchRecognizer {
     for (const hand of ['left', 'right']) {
       const arm = frame.arms?.[hand];
       if (!arm || ![arm.position?.x, arm.position?.y, arm.position?.z, arm.elbowAngle, arm.confidence].every(Number.isFinite) || arm.confidence < 0.65) {
-        this.hands[hand] = {};
+        const state = this.hands[hand];
+        if (!state.lastObserved || frame.timestamp - state.lastObserved.timestamp > 150) this.hands[hand] = {};
+        else state.interrupted = true;
         continue;
       }
+      const previous = this.hands[hand];
+      if (previous.interrupted && (frame.timestamp - previous.lastObserved.timestamp > 150 || distance(arm.position, previous.lastObserved.position) > 0.5)) this.hands[hand] = {};
       const state = this.hands[hand];
       const other = frame.arms[hand === 'left' ? 'right' : 'left'];
       const sample = { ...arm, timestamp: frame.timestamp, otherGuard: other ? Boolean(other.guard) : null };
+      state.lastObserved = sample;
+      state.interrupted = false;
       const projected = this.projectedCandidate(state, sample);
       if (projected) {
         this.hands[hand] = {};

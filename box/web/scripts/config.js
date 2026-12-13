@@ -5,6 +5,7 @@ const navItems = [
   ["coach", "운동 세션"],
   ["dashboard", "대시보드"],
   ["members", "회원 관리"],
+  ["levelCombos", "레벨별 콤보"],
   ["attendance", "출석"],
   ["payments", "수납"],
   ["workouts", "운동 기록"],
@@ -16,12 +17,13 @@ const memberNavItems = [
   ["memberHome", "내 이용 현황"],
   ["memberWorkouts", "운동 기록"],
   ["memberAttendance", "출석"],
-  ["memberProfile", "정보 변경"],
   ["settings", "설정"],
 ];
 
 const platformAdminNavItems = [
   ["platformOps", "중앙 관제"],
+  ["ownerScreens", "관장 화면"],
+  ["memberScreens", "회원 화면"],
   ["coach", "운동 세션"],
   ["dashboard", "대시보드"],
   ["accounts", "계정 권한"],
@@ -33,6 +35,7 @@ const centerOwnerNavItems = [
   ["coach", "운동 세션"],
   ["dashboard", "대시보드"],
   ["members", "회원 관리"],
+  ["levelCombos", "레벨별 콤보"],
   ["accounts", "계정 권한"],
   ["attendance", "출석"],
   ["payments", "수납"],
@@ -51,6 +54,10 @@ const coachNavItems = [
 ];
 
 function navigationForRole(role) {
+  if (["CENTER_OWNER", "COACH", "MEMBER"].includes(role)) {
+    const items = role === "CENTER_OWNER" ? centerOwnerNavItems : role === "COACH" ? coachNavItems : memberNavItems;
+    return [items[0], ["jumpRope", "줄넘기"], ...items.slice(1)];
+  }
   if (role === "PLATFORM_ADMIN") return platformAdminNavItems;
   if (role === "CENTER_OWNER") return centerOwnerNavItems;
   if (role === "COACH") return coachNavItems;

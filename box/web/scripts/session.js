@@ -159,8 +159,24 @@ function stopCamera() {
 }
 
 let recordingCapture = null;
+let boxingRecordingEnabled = true;
 
-function startRecording() {
+function toggleBoxingRecording() {
+  if (state.sessionBusy || state.pendingSessionEnd) return;
+  try {
+    const enabled = !boxingRecordingEnabled;
+    if (state.activeSessionId) {
+      if (enabled && !recordingCapture) startRecording();
+      else if (enabled && state.recorder?.state === 'paused') state.recorder.resume();
+      else if (!enabled && state.recorder?.state === 'recording') state.recorder.pause();
+      if (state.sessionPausedAt != null && state.recorder?.state === 'recording') state.recorder.pause();
+    }
+    boxingRecordingEnabled = enabled;
+    updateSessionControls();
+  } catch (error) { showSessionError(error); }
+}
+
+function startRecording({ video = $("#cameraPreview"), stream = state.recordingStream, composite: useComposite = true } = {}) {
   state.recordingError = "";
   state.recordedChunks = [];
   if (!window.MediaRecorder) {
@@ -168,14 +184,14 @@ function startRecording() {
     $("#sessionMessage").textContent = t("{error} 세션 기록만 저장됩니다.", {error: state.recordingError});
     return;
   }
-  if (!state.recordingStream) {
+  if (!stream) {
     state.recordingError = t("카메라 스트림이 없습니다.");
     $("#sessionMessage").textContent = t("{error} 세션 기록만 저장됩니다.", {error: state.recordingError});
     return;
   }
-  const composite = window.MotionSession?.createRecording?.($("#cameraPreview"));
+  const composite = useComposite ? window.MotionSession?.createRecording?.(video) : null;
   let recorder;
-  try { recorder = new MediaRecorder(composite?.stream || state.recordingStream, preferredRecordingOptions()); }
+  try { recorder = new MediaRecorder(composite?.stream || stream, preferredRecordingOptions()); }
   catch (error) { composite?.dispose(); throw error; }
   const capture = { recorder, composite, chunks: state.recordedChunks, requestedStop: false, interrupted: false, saving: null };
   capture.stopped = new Promise(resolve => {
@@ -184,6 +200,7 @@ function startRecording() {
     });
     recorder.addEventListener("error", () => {
       capture.interrupted = true;
+      state.recordingError = t('녹화 오류로 중단되었습니다.');
       $("#sessionMessage").textContent = t("녹화 오류로 중단되었습니다. 운동 종료 시 수신한 녹화 데이터를 보존합니다.");
     });
     recorder.addEventListener("stop", () => {
@@ -213,7 +230,7 @@ function preferredRecordingOptions() {
   return mimeType ? { mimeType } : {};
 }
 
-async function stopRecording(sessionId) {
+async function stopRecording(sessionId, { persist = true } = {}) {
   const capture = recordingCapture;
   if (!capture) return null;
   if (capture.saving) return capture.saving;
@@ -232,6 +249,7 @@ async function stopRecording(sessionId) {
       id: sessionId, mimeType: blob.type, size: blob.size, savedAt: Date.now(),
       persisted: true, interrupted: capture.interrupted, blob, ...capture.composite?.metadata(),
     };
+    if (!persist) return {...recording, persisted: false};
     try { await saveRecording(recording); }
     catch (error) { recording.persisted = false; console.warn(error); }
     return recording;
@@ -404,10 +422,35 @@ function stopSessionTimer() {
 
 function startRoundTimer() {
   stopRoundTimer();
+  if (state.sessionPausedAt != null) return;
   const durationSeconds = sessionDurationSecondsFromCenter();
   state.roundTimer = setTimeout(() => {
     if (state.activeSessionId) stopSession('timer').catch(showSessionError);
-  }, durationSeconds * 1000);
+  }, Math.max(0, durationSeconds - sessionElapsedSeconds()) * 1000);
+}
+
+function sessionElapsedSeconds() {
+  if (Number.isFinite(state.pendingSessionEnd?.elapsedSeconds)) return state.pendingSessionEnd.elapsedSeconds;
+  return Math.max(0, (state.pendingSessionEnd?.stoppedAt || state.sessionPausedAt || Date.now() / 1000) - state.activeSessionStartedAt - (state.sessionPausedSeconds || 0));
+}
+
+function toggleSessionPause() {
+  if (!state.activeSessionId || state.sessionBusy || state.pendingSessionEnd) return;
+  try {
+    if (state.sessionPausedAt == null) {
+      state.sessionPausedAt = Date.now() / 1000;
+      stopRoundTimer();
+      window.MotionSession?.pauseRound?.();
+      if (state.recorder?.state === 'recording') state.recorder.pause();
+    } else {
+      state.sessionPausedSeconds = (state.sessionPausedSeconds || 0) + Date.now() / 1000 - state.sessionPausedAt;
+      state.sessionPausedAt = null;
+      window.MotionSession?.resumeRound?.();
+      if (boxingRecordingEnabled && state.recorder?.state === 'paused') state.recorder.resume();
+      startRoundTimer();
+    }
+    updateSessionControls();
+  } catch (error) { showSessionError(error); }
 }
 
 function stopRoundTimer() {
@@ -416,9 +459,22 @@ function stopRoundTimer() {
 }
 
 function updateSessionControls() {
+  const recordingToggle = $("#boxingRecordingToggle");
+  if (recordingToggle) {
+    recordingToggle.textContent = boxingRecordingEnabled ? t('녹화 ON') : t('녹화 OFF');
+    recordingToggle.setAttribute?.('aria-pressed', String(boxingRecordingEnabled));
+    recordingToggle.disabled = Boolean(state.sessionBusy || state.pendingSessionEnd);
+    recordingToggle.title = t('ON인 구간만 이 장치에 저장합니다. OFF로 바꿔도 앞서 녹화한 구간은 유지됩니다.');
+  }
   const isActive = Boolean(state.activeSessionId);
+  const paused = state.sessionPausedAt != null;
+  const pauseButton = $("#pauseSessionHud");
+  if (pauseButton) {
+    pauseButton.textContent = paused ? t('계속') : t('일시정지');
+    pauseButton.disabled = !isActive || state.sessionBusy || Boolean(state.pendingSessionEnd);
+  }
   const coaching = window.RoundCoach?.isBlocking();
-  $("#sessionState").textContent = isActive ? (state.recorder?.state === "recording" ? t("녹화 중") : t("세션 진행 중")) : t("대기 중");
+  $("#sessionState").textContent = isActive ? paused ? t('일시정지') : (state.recorder?.state === "recording" ? t("녹화 중") : t("세션 진행 중")) : t("대기 중");
   $("#sessionTimer").textContent = isActive ? sessionTimerText() : "00:00";
   $("#startSessionHud").disabled = isActive || state.sessionBusy || coaching;
   $("#stopSessionHud").disabled = !isActive || state.sessionBusy;
@@ -426,7 +482,7 @@ function updateSessionControls() {
 }
 
 function sessionTimerText() {
-  const elapsedSeconds = Math.max(0, Math.floor((state.pendingSessionEnd?.stoppedAt || Date.now() / 1000) - state.activeSessionStartedAt));
+  const elapsedSeconds = Math.floor(sessionElapsedSeconds());
   const durationSeconds = sessionDurationSecondsFromCenter();
   return `${formatSeconds(elapsedSeconds)} / ${formatSeconds(durationSeconds)}`;
 }
@@ -487,11 +543,15 @@ async function startSession() {
     state.activeSessionId = created.session.id;
     state.pendingSessionEnd = null;
     state.activeSessionStartedAt = created.session.started_at;
+    state.sessionPausedAt = null;
+    state.sessionPausedSeconds = 0;
     await window.MotionSession?.beginRound(member.stance === 'southpaw' ? 'southpaw' : 'orthodox', state.settings.motionFeedback === 'event' ? 'event' : 'summary');
     $("#cameraStatus").textContent = t("카메라 {count}대 연결됨", {count: sources.length});
     $("#sessionMessage").textContent = t("운동 시간과 녹화를 저장합니다. 동작 점수는 시험 판정입니다.");
     if (!state.motionReportVersions?.includes(1)) $("#sessionMessage").textContent = t("이 서버는 동작 점수 저장을 지원하지 않습니다. 운동 시간과 녹화만 저장합니다. 서버/앱 업데이트가 필요합니다.");
-    try { startRecording(); } catch (error) { state.recordingError = error.message; showSessionError(new Error(t("녹화 시작 실패: {error}. 세션 기록은 유지됩니다.", {error: error.message}))); }
+    state.recordingError = '';
+    try { if (boxingRecordingEnabled) startRecording(); } catch (error) { state.recordingError = error.message; showSessionError(new Error(t("녹화 시작 실패: {error}. 세션 기록은 유지됩니다.", {error: error.message}))); }
+    if (!boxingRecordingEnabled) $("#sessionMessage").textContent = t('녹화 OFF · 운동 시간과 동작 결과만 저장합니다.');
     startSessionTimer();
     startRoundTimer();
     playTone(660);
@@ -513,7 +573,7 @@ async function stopSession(reason = 'manual') {
     stopRoundTimer();
     stopSessionTimer();
     if (!state.pendingSessionEnd || state.pendingSessionEnd.sessionId !== sessionId) {
-      const pending = {sessionId,stoppedAt:Date.now()/1000,reason:reason === 'timer' ? 'timer' : 'manual',body:{}};
+      const pending = {sessionId,stoppedAt:Date.now()/1000,elapsedSeconds:sessionElapsedSeconds(),reason:reason === 'timer' ? 'timer' : 'manual',body:{}};
       try {
         const report = window.MotionSession?.finishRound();
         if (report && state.motionReportVersions?.includes(report.version)) pending.body.motion_report = report;
@@ -534,6 +594,8 @@ async function stopSession(reason = 'manual') {
     const result = await api(`/sessions/${sessionId}/end`, { method: "PATCH", body: JSON.stringify(pendingEnd.body) });
     state.sessions = state.sessions.map(session => session.id === sessionId ? result.session : session);
     state.activeSessionId = "";
+    state.sessionPausedAt = null;
+    state.sessionPausedSeconds = 0;
     stopSessionTimer();
     $("#sessionMessage").textContent = state.localRecordings[sessionId]?.persisted === false
       ? t("운동 기록은 저장했지만 녹화 파일을 장치에 저장하지 못했습니다. 이 페이지를 닫기 전에 회원 기록에서 다운로드해주세요.")

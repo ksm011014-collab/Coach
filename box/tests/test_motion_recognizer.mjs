@@ -1,4 +1,27 @@
 import assert from 'node:assert/strict';
+import { JumpDetector } from '../web/scripts/jump-detector.mjs';
+
+const jumpDetector = new JumpDetector();
+const jumpPose = (timestamp, rise = 0, feetRise = rise, people = 1) => {
+  const landmarks = Array.from({length:33}, () => ({x:0.5,y:0.5,visibility:1}));
+  for (const index of [11,12]) landmarks[index].y = 0.2 - rise;
+  for (const index of [23,24]) landmarks[index].y = 0.5 - rise;
+  for (const index of [27,28]) landmarks[index].y = 0.9 - feetRise;
+  return {timestamp,multiplePeopleCheck:true,poses:Array.from({length:people},()=>({landmarks}))};
+};
+for (let timestamp = 0; timestamp <= 800; timestamp += 40) jumpDetector.update(jumpPose(timestamp));
+assert.ok(jumpDetector.baseline);
+jumpDetector.update(jumpPose(840,0.04));
+jumpDetector.update(jumpPose(920,0.05));
+jumpDetector.update(jumpPose(1000));
+assert.equal(jumpDetector.count,1);
+for (let timestamp = 1040; timestamp <= 1400; timestamp += 40) jumpDetector.update(jumpPose(timestamp,0.04,0));
+assert.equal(jumpDetector.count,1);
+jumpDetector.update(jumpPose(1440,0.04));
+jumpDetector.update(jumpPose(1480,0.04,0.04,2));
+jumpDetector.update(jumpPose(1520));
+assert.equal(jumpDetector.count,1);
+assert.equal(jumpDetector.baseline,null);
 import { classifyTrajectory, PunchRecognizer } from '../web/scripts/motion-recognizer.mjs';
 
 const baseline = { x: 0, y: 0, z: 0 };
@@ -9,6 +32,13 @@ const upper = classifyTrajectory(samples([{ y: -0.4 }, { y: -0.8 }, { y: -0.4 },
 assert.equal(jab.label, 'straight');
 assert.equal(hook.label, 'hook');
 assert.equal(upper.label, 'uppercut');
+const dippedUpper = classifyTrajectory(samples([{}, { y: 0.65 }, { y: -0.1 }, {}]), baseline);
+assert.equal(dippedUpper.label, 'uppercut');
+assert.equal(classifyTrajectory(samples([{}, { y: 0.65 }, { y: 0.4 }, {}]), baseline), null);
+assert.equal(classifyTrajectory(samples([{}, { y: 0.65 }, {}, {}]), baseline), null);
+const recoveringHook = classifyTrajectory(samples([{ x: 0.4 }, { x: 0.8 }, { x: 0.4 }, { angle: 155 }]), baseline);
+assert.equal(recoveringHook.label, 'hook');
+assert.equal(recoveringHook.evidence.strikeAngle, 100);
 const contradictory = samples([{ x: 0.4 }, { x: 0.8 }, { x: 0.4 }, {}]);
 contradictory[1].projected = {angle:165,reach:0.99};
 assert.equal(classifyTrajectory(contradictory,baseline),null);
@@ -107,6 +137,23 @@ for (const [stance,recoveryOrder] of ['orthodox','southpaw'].flatMap(stance=>['r
   assert.equal(events[0].start_ms,0);
   assert.equal(events[0].end_ms,recoveryOrder==='together'?300:400);
   assert.equal(new Set(events[0].components).size,2);
+}
+for (const loss of ['overlap', 'arm']) {
+  for (const missingMs of [50, 200]) {
+    const subject = new PunchRecognizer();
+    const events = [];
+    for (let timestamp = 0; timestamp <= 300; timestamp += 50) subject.update({timestamp,valid:true,arms:{left:arm}});
+    const extended = {...arm,guard:false,position:{...baseline,z:-0.8},elbowAngle:165};
+    subject.update({timestamp:350,valid:true,arms:{left:{...extended,position:{...baseline,z:-0.4},elbowAngle:120}}});
+    subject.update({timestamp:400,valid:true,arms:{left:extended}});
+    subject.update(loss === 'overlap'
+      ? {timestamp:425,valid:false,reason:'overlapping_hands'}
+      : {timestamp:425,valid:true,arms:{}});
+    events.push(...subject.update({timestamp:400+missingMs,valid:true,arms:{left:{...extended,position:{...baseline,z:-0.4},elbowAngle:120}}}));
+    events.push(...subject.update({timestamp:480+missingMs,valid:true,arms:{left:arm}}));
+    events.push(...subject.flush(2500,true));
+    assert.deepEqual(events.map(event=>event.label),missingMs === 50 ? ['jab'] : [],`${loss}: ${missingMs}ms tracking interruption`);
+  }
 }
 for (const resetMode of ['invalid','gap','finish']) {
   const subject = new PunchRecognizer();

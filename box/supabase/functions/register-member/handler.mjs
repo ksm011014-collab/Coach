@@ -25,7 +25,10 @@ export function registrationHandler({ createClient, env }) {
       const hmacKey = await crypto.subtle.importKey('raw',encoder.encode(serviceKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
       const digest = await crypto.subtle.sign('HMAC',hmacKey,encoder.encode(JSON.stringify([identity.user.id,body.request_id,password])));
       const fingerprint = Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');
-      const prepare = () => caller.rpc('operations_registration_prepare',{p_input:input,p_request_id:body.request_id,p_secret_fingerprint:fingerprint});
+      const prepare = () => caller.rpc(body.center_id ? 'platform_registration_prepare' : 'operations_registration_prepare',{
+        p_input:input,p_request_id:body.request_id,p_secret_fingerprint:fingerprint,
+        ...(body.center_id ? {p_center_id:body.center_id} : {}),
+      });
       const prepared = await prepare();
       if (prepared.error) return respond({error:'등록 정보를 확인하세요. 권한 변경 또는 동일 요청의 입력 충돌일 수 있습니다.'},prepared.error.code==='42501'?403:prepared.error.code==='23505'?409:400);
       if (prepared.data?.result) return respond({result:prepared.data.result});

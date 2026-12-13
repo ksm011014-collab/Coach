@@ -75,7 +75,7 @@ assert.equal(audioCreations,0,'stopped synthesis must not start delayed playback
 await assert.rejects(nativeProvider.speak({text:'Hello.',language:'en',signal:new AbortController().signal,onStart:()=>{}}), /speech_voice_missing/);
 let closedAudioContexts = 0;
 const measuredLevels = [];
-globalThis.requestAnimationFrame = callback => setTimeout(callback, 1);
+globalThis.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 1);
 globalThis.cancelAnimationFrame = handle => clearTimeout(handle);
 globalThis.AudioContext = class {
   destination = {};
@@ -113,3 +113,79 @@ await assert.rejects(delayedInput,{name:'AbortError'});
 assert.ok(releasedTracks>0,'permission granted after cancellation still releases the microphone');
 delete globalThis.MediaRecorder;
 delete globalThis.navigator;
+
+const {createBrowserVoice} = await import('../web/scripts/coach-native-voice.mjs');
+const spoken = [];
+let browserVoices = [];
+let speechMode = 'complete';
+let browserCancels = 0;
+const browserRuntime = {
+  SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+  speechSynthesis: {
+    getVoices: () => browserVoices,
+    cancel: () => browserCancels++,
+    resume() {},
+    speak(utterance) {
+      spoken.push(utterance);
+      if (speechMode === 'blocked') queueMicrotask(() => utterance.onerror?.({error:'not-allowed'}));
+      else {
+        utterance.onstart?.();
+        if (speechMode === 'complete') queueMicrotask(() => utterance.onend?.());
+      }
+    },
+  },
+};
+assert.equal(createBrowserVoice({},{}),null);
+const browserProvider = createBrowserVoice({enabled:true,volume:0.8,rate:1},browserRuntime);
+let browserStarts = 0;
+const browserRequest = {language:'ko',signal:new AbortController().signal,onStart:()=>browserStarts++};
+await browserProvider.speak({...browserRequest,text:'안녕하세요'});
+assert.equal(spoken[0].lang,'ko-KR','Empty initial voice list must not disable playback');
+browserVoices = [{lang:'ko-KR',localService:false},{lang:'ko-KR',localService:true},{lang:'en-US',localService:true}];
+await browserProvider.speak({...browserRequest,text:'긴 답변 '.repeat(100)});
+assert.ok(spoken.slice(1).every(utterance=>utterance.text.length<=240 && utterance.voice===browserVoices[1]));
+assert.equal(spoken.at(-1).volume,0.8);
+assert.ok(browserStarts>1);
+await browserProvider.speak({...browserRequest,language:'en',text:'Hello'});
+assert.equal(spoken.at(-1).voice,browserVoices[2]);
+speechMode = 'pending';
+const browserAbort = new AbortController();
+const pendingBrowser = browserProvider.speak({...browserRequest,text:'중단 테스트 '.repeat(100),signal:browserAbort.signal});
+const spokenBeforeStop = spoken.length;
+const staleBrowserStart = spoken.at(-1).onstart;
+browserAbort.abort();
+await pendingBrowser;
+const startsAfterStop = browserStarts;
+staleBrowserStart();
+assert.equal(browserStarts,startsAfterStop);
+assert.equal(spoken.length,spokenBeforeStop,'Stopped playback must not queue another chunk');
+assert.ok(browserCancels>0);
+const boundaryLevels = [];
+const boundaryAbort = new AbortController();
+const boundaryPlayback = browserProvider.speak({...browserRequest,text:'발화에 맞춰 움직입니다.',signal:boundaryAbort.signal,onLevel:level=>boundaryLevels.push(level)});
+const boundaryUtterance = spoken.at(-1);
+assert.ok(boundaryLevels.at(-1)>0,'Utterance start triggers a bounded pulse');
+await new Promise(resolve=>setTimeout(resolve,130));
+assert.equal(boundaryLevels.at(-1),0,'Without speech boundaries animation returns to rest');
+boundaryUtterance.onboundary({name:'word',charIndex:4});
+assert.ok(boundaryLevels.at(-1)>0,'Spoken word event triggers movement');
+boundaryUtterance.onpause();
+assert.equal(boundaryLevels.at(-1),0,'Pause resets movement immediately');
+boundaryUtterance.onresume();
+assert.ok(boundaryLevels.at(-1)>0);
+const staleBoundary = boundaryUtterance.onboundary;
+boundaryAbort.abort();
+await boundaryPlayback;
+assert.equal(boundaryLevels.at(-1),0);
+const levelsAfterAbort = boundaryLevels.length;
+staleBoundary();
+await new Promise(resolve=>setTimeout(resolve,130));
+assert.equal(boundaryLevels.length,levelsAfterAbort,'Stopped speech cannot emit delayed animation');
+speechMode = 'blocked';
+const blockedStates = [];
+const browserVoice = new CoachVoice({provider:browserProvider,onState:state=>blockedStates.push(state)});
+assert.equal(await browserVoice.speak('재생 제한'),false);
+assert.equal(blockedStates.at(-1),'speech_playback_denied');
+browserVoices = [{lang:'en-US',localService:true}];
+await assert.rejects(browserProvider.speak({...browserRequest,text:'한국어'}),/speech_voice_missing/);
+console.log('Browser speech: initial voice loading, language choice, chunking, cancellation, stale events and blocked playback passed');

@@ -109,6 +109,8 @@ class SupabaseGateway:
             raise CentralGatewayError("요청한 중앙 API를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         if method == "POST" and path == "/api/auth/login":
             return self.login(body), HTTPStatus.OK
+        if method == "POST" and path == "/api/auth/recovery":
+            return self._request("POST", "/functions/v1/account-recovery", body=body), HTTPStatus.OK
         if method == "POST" and path == "/api/auth/refresh":
             return self.refresh(body), HTTPStatus.OK
         if method == "POST" and path == "/api/auth/logout":
@@ -261,7 +263,13 @@ class SupabaseGateway:
         return [map_profile(row) for row in rows]
 
     def operations_snapshot(self, token: str, query: str = "") -> dict[str, Any]:
-        result = self._request("POST", "/rest/v1/rpc/operations_snapshot", token=token, body={})
+        parameters = parse_qs(query)
+        center_id = parameters.get('view_center', [''])[0]
+        if center_id:
+            result = self._request("POST", "/rest/v1/rpc/platform_screen_snapshot", token=token,
+                                   body={'p_center_id': center_id, 'p_member_id': parameters.get('view_member', [None])[0]})
+        else:
+            result = self._request("POST", "/rest/v1/rpc/operations_snapshot", token=token, body={})
         if not isinstance(result, dict) or not all(isinstance(result.get(key), list) for key in ('members', 'products', 'passes', 'attendance', 'payments', 'notes')):
             raise CentralGatewayError("업무 조회 응답이 올바르지 않습니다.", HTTPStatus.BAD_GATEWAY)
         today = result['referenceDate']
@@ -276,9 +284,14 @@ class SupabaseGateway:
         if not isinstance(operation, str) or not isinstance(values, dict) or not isinstance(request_id, str) or not 1 <= len(request_id.strip()) <= 128:
             raise CentralGatewayError("업무 변경 요청 형식이 올바르지 않습니다.", HTTPStatus.BAD_REQUEST)
         if operation == 'member.create':
-            return self._request("POST", "/functions/v1/register-member", token=token, body={'input': values, 'request_id': request_id})
-        result = self._request("POST", "/rest/v1/rpc/operations_mutate", token=token,
-                               body={'p_operation': operation, 'p_input': values, 'p_request_id': request_id})
+            return self._request("POST", "/functions/v1/register-member", token=token,
+                                 body={'input': values, 'request_id': request_id, **({'center_id': body['center_id']} if body.get('center_id') else {})})
+        payload = {'p_operation': operation, 'p_input': values, 'p_request_id': request_id}
+        endpoint = 'operations_mutate'
+        if body.get('center_id'):
+            endpoint = 'platform_operations_mutate'
+            payload['p_center_id'] = body['center_id']
+        result = self._request("POST", f"/rest/v1/rpc/{endpoint}", token=token, body=payload)
         return {'result': result}
 
     def create_member(self, token: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -696,7 +709,7 @@ class SupabaseGateway:
                 status = HTTPStatus.UNAUTHORIZED
             if path.startswith("/rest/v1/rpc/") and status == 500 and payload.get("code") == "P0002":
                 status = HTTPStatus.NOT_FOUND
-            message = payload.get("error") if path == "/functions/v1/coach-chat" and str(payload.get("error", "")).startswith("coach_") else translate_remote_error(status, payload)
+            message = payload.get("error") if (path == "/functions/v1/coach-chat" and str(payload.get("error", "")).startswith("coach_")) or (path == "/functions/v1/account-recovery" and isinstance(payload.get("error"), str)) else translate_remote_error(status, payload)
             raise CentralGatewayError(message, HTTPStatus(status), raw) from error
         except (URLError, TimeoutError) as error:
             raise CentralGatewayError(

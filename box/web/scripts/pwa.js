@@ -10,7 +10,7 @@
   const message = document.querySelector("#updateBannerMessage");
   const applyButton = document.querySelector("#applyWebUpdate");
 
-  const sessionIsActive = () => Boolean(state.activeSessionId);
+  const sessionIsActive = () => Boolean(state.activeSessionId || window.JumpRope?.isBlocking());
   const syncBanner = () => {
     if (banner.dataset.desktopCompatibility === "error") return;
     if (!waitingWorker) {

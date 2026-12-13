@@ -10,7 +10,12 @@ window.CoachApi = (() => {
 
   async function connect(session, target, isCurrent) {
     const config = await api('/coach/models');
-    if (!isCurrent() || !config.available || !Array.isArray(config.models) || !config.models.length) return null;
+    if (!isCurrent()) return null;
+    if (!config.available || !Array.isArray(config.models) || !config.models.length) {
+      const error = new Error(config.reason === 'central_required' ? 'coach_central_required' : 'coach_unavailable');
+      error.userMessage = BoxingI18n.error(error.message, 503);
+      throw error;
+    }
     const controls = target.querySelector('.coach-model-controls');
     const label = document.createElement('label');
     label.textContent = t('AI 모델');
@@ -39,7 +44,7 @@ window.CoachApi = (() => {
     let previous = null;
     return {
       async reply(request) {
-        const input={session_id:session.id,model:select.value,language:request.language,question:request.question,history:request.history};
+        const input={session_id:session.id,model:select.value,language:request.language,question:request.question,history:request.history,english_feedback:request.language==='en'};
         const signature=JSON.stringify(input);
         if (!previous || previous.signature!==signature) previous={signature,id:crypto.randomUUID()};
         select.disabled=true;

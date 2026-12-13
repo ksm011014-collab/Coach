@@ -1,0 +1,30 @@
+[
+  {
+    "week": 12,
+    "source_sha256": "7e9aa4dfe05c4ffee9edeea27fed5525b26a0da051c33a7fb69ed6f44ecead9b",
+    "output": "C:\\Users\\ksm01\\Desktop\\box\\document_output_202027028\\202027028_김승민_12주차.docx",
+    "changed_parts": [
+      "word/document.xml",
+      "word/_rels/document.xml.rels",
+      "docProps/core.xml"
+    ]
+  },
+  {
+    "week": 13,
+    "source_sha256": "7beeac14ee3e2fe2c0dca1e9eb63df2945d394af3305b2d928433a57eb5571c1",
+    "output": "C:\\Users\\ksm01\\Desktop\\box\\document_output_202027028\\202027028_김승민_13주차.docx",
+    "changed_parts": [
+      "word/document.xml",
+      "docProps/core.xml"
+    ]
+  },
+  {
+    "week": 14,
+    "source_sha256": "55c395d8f9e983e30618f35337eb44ea4724194c817ada88fc0d6c42d1e31796",
+    "output": "C:\\Users\\ksm01\\Desktop\\box\\document_output_202027028\\202027028_김승민_14주차.docx",
+    "changed_parts": [
+      "word/document.xml",
+      "docProps/core.xml"
+    ]
+  }
+]

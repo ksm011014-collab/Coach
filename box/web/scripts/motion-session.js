@@ -10,6 +10,26 @@ window.MotionSession = (() => {
   let videoFrame = null;
   let recording = null;
   let drawRecordingSkeleton = null;
+  let pausedAt = null;
+  let pausedDuration = 0;
+  let resumedAt = -Infinity;
+
+  function roundTime(timestamp = performance.now()) {
+    return (pausedAt ?? timestamp) - pausedDuration;
+  }
+
+  function pauseRound() {
+    if (pausedAt !== null) return;
+    pausedAt = performance.now();
+    round?.update({timestamp:roundTime(),valid:false,arms:{}});
+  }
+
+  function resumeRound() {
+    if (pausedAt === null) return;
+    resumedAt = performance.now();
+    pausedDuration += resumedAt - pausedAt;
+    pausedAt = null;
+  }
 
   function createRecording(video) {
     const canvas = document.createElement('canvas');
@@ -53,6 +73,9 @@ window.MotionSession = (() => {
   }
 
   async function beginRound(stance = 'orthodox', feedbackMode = 'summary') {
+    pausedAt = null;
+    pausedDuration = 0;
+    resumedAt = -Infinity;
     const current = generation;
     round = null;
     try {
@@ -69,7 +92,7 @@ window.MotionSession = (() => {
   }
 
   function finishRound() {
-    const report = round?.finish(performance.now());
+    const report = round?.finish(roundTime());
     updateRound();
     return report;
   }
@@ -87,7 +110,7 @@ window.MotionSession = (() => {
     if (!round) return;
     const score = document.querySelector('#motionScore');
     if (score) score.textContent = String(round.totalPoints);
-    const message = round.feedback(performance.now());
+    const message = pausedAt === null ? round.feedback(roundTime()) : null;
     const feedback = document.querySelector('#motionFeedback');
     if (message && feedback) feedback.textContent = message;
   }
@@ -140,7 +163,7 @@ window.MotionSession = (() => {
           if (current !== generation) return;
           overlay.update(result);
           if (recording?.snapshotAt && performance.now() - recording.snapshotAt <= 300) recording.draw(recording.snapshot,result);
-          if (round && features) round.update(features(result));
+          if (round && features && pausedAt === null && result.timestamp >= resumedAt) round.update(features({...result,timestamp:roundTime(result.timestamp)}));
           updateRound();
           status.textContent = result.poses.length > 1 ? t('한 사람만 화면에 들어오세요') : result.poses.length ? t('스켈레톤 시험 실행 · 실제 정확도 검증 전') : t('몸이 보이도록 카메라를 맞춰주세요');
         },
@@ -174,5 +197,5 @@ window.MotionSession = (() => {
     }
   }
 
-  return { start, stop, clear, beginRound, finishRound, createRecording };
+  return { start, stop, clear, beginRound, finishRound, pauseRound, resumeRound, createRecording };
 })();

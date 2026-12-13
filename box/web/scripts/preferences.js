@@ -20,7 +20,8 @@ function saveSettings() {
 
 function applyTheme() {
   document.documentElement.dataset.theme = state.settings.theme;
-  BoxingI18n.setLanguage(state.settings.language);
+  const loginVisible = !document.querySelector("#loginPanel")?.classList.contains("hidden");
+  BoxingI18n.setLanguage(loginVisible ? "ko" : state.settings.language);
   for (const [selector, source] of [
     ['#cameraStatus', '카메라 대기'],
     ['#sessionMessage', '분석 엔진 준비 중 · 카메라와 운동 기록을 사용할 수 있습니다.'],
@@ -245,7 +246,7 @@ function renderSettings() {
   $("#viewContent").innerHTML = `
     <section class="settings-layout">
       <article class="admin-board settings-panel">
-        <label class="setting-row" for="languageSetting"><strong>${t("언어")}</strong>
+        <label class="setting-row setting-select-row" for="languageSetting"><strong>${t("언어")}</strong>
           <select id="languageSetting">
             <option value="ko" ${BoxingI18n.language === "ko" ? "selected" : ""}>한국어</option>
             <option value="en" ${BoxingI18n.language === "en" ? "selected" : ""}>English</option>
@@ -286,7 +287,7 @@ function renderSettings() {
 
       <article class="admin-board settings-panel">
         <div class="settings-heading"><h3>${t("운동 피드백")}</h3></div>
-        <label class="setting-row"><span>${t("표시 방식")}</span><select id="motionFeedbackMode">
+        <label class="setting-row setting-select-row"><span>${t("표시 방식")}</span><select id="motionFeedbackMode">
           <option value="summary" ${state.settings.motionFeedback !== "event" ? "selected" : ""}>${t("5초 요약")}</option>
           <option value="event" ${state.settings.motionFeedback === "event" ? "selected" : ""}>${t("동작별 · 시험")}</option>
         </select></label>
@@ -301,7 +302,7 @@ function renderSettings() {
         <div class="account-summary">
           <span>${t("현재 계정")}</span>
           <strong>${escapeHtml(state.profile?.name || state.user.name || "")}</strong>
-          <button id="editAccountInfo" class="ghost small-button">${t("정보 수정")}</button>
+          <button id="editAccountInfo" class="ghost small-button">${t("정보 변경")}</button>
         </div>
       </article>
 

@@ -7,13 +7,13 @@ export async function verifyMotionRounds(db, asUser, id) {
   const rpc = 'select * from finish_motion_round($1,$2::jsonb)';
   await db.query("insert into training_sessions(id,user_id,center_id,started_at) values($1,$2,$3,now()-interval '10 seconds')", [session,id(13),id(1)]);
   try {
-    for (const actor of [11,12,13]) {
+    for (const actor of [10,11,12,13]) {
       const result = (await asUser(id(actor),rpc,[session,JSON.stringify(report)])).rows[0];
       assert.equal(result.feedback_report.total_points,8);
       assert.equal(result.overall_score,75);
       assert.ok(result.ended_at);
     }
-    for (const [actor,code] of [[10,'42501'],[14,'P0002'],[15,'P0002'],[16,'P0002']]) {
+    for (const [actor,code] of [[14,'P0002'],[15,'P0002'],[16,'P0002']]) {
       await assert.rejects(asUser(id(actor),rpc,[session,JSON.stringify(report)]),{code});
     }
     await assert.rejects(asUser(id(13),rpc,[session,JSON.stringify(report)],false,999),{code:'42501'});

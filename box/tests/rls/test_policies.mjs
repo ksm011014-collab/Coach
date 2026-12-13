@@ -61,6 +61,40 @@ try {
       [id(n), id(center), `test_${n}`, `Synthetic ${n}`, role]);
   }
   await db.exec('alter table auth.users enable trigger user');
+  const recoveryIssue='select account_recovery_issue($1,$2,$3,$4,$5,$6) as result';
+  const recoveryVerify='select account_recovery_verify($1,$2,$3,$4,$5) as result';
+  const recoveryComplete='select account_recovery_complete($1,$2)';
+  const serviceRecovery=async(sql,args,persist=true)=>{
+    await db.exec('begin; set local role service_role');
+    try {
+      const result=await db.query(sql,args);
+      if(persist) await db.exec('commit');
+      return result;
+    } finally {await db.exec('rollback');}
+  };
+  await db.query("update accounts set contact_email='recovery@example.invalid' where id=$1",[id(13)]);
+  const recoveryArgs=[id(970),'reset_password','recovery@example.invalid','a'.repeat(64),'b'.repeat(64),'test_13'];
+  for(const actor of [10,11,12,13]) {
+    await assert.rejects(asUser(id(actor),recoveryIssue,recoveryArgs),{code:'42501'});
+    await assert.rejects(asUser(id(actor),recoveryVerify,recoveryArgs.slice(0,5)),{code:'42501'});
+    await assert.rejects(asUser(id(actor),recoveryComplete,[id(970),id(13)]),{code:'42501'});
+    await assert.rejects(asUser(id(actor),'select * from account_recovery_requests'),{code:'42501'});
+  }
+  assert.equal((await serviceRecovery(recoveryIssue,recoveryArgs)).rows[0].result.deliver,true);
+  await assert.rejects(serviceRecovery(recoveryIssue,[id(971),...recoveryArgs.slice(1)]),{code:'P0001'});
+  await assert.rejects(serviceRecovery(recoveryComplete,[id(970),id(13)]),{code:'42501'});
+  assert.equal((await serviceRecovery(recoveryVerify,[id(970),'find_id',...recoveryArgs.slice(2,5)])).rows[0].result.verified,false);
+  const recovered=(await serviceRecovery(recoveryVerify,recoveryArgs.slice(0,5))).rows[0].result;
+  assert.deepEqual(recovered.accounts,[{id:id(13),username:'test_13'}]);
+  assert.equal((await serviceRecovery(recoveryVerify,recoveryArgs.slice(0,5))).rows[0].result.verified,false);
+  await serviceRecovery(recoveryComplete,[id(970),id(13)],false);
+  await db.query("update account_recovery_requests set consumed_at=null,attempts=0,expires_at=now()-interval '1 second' where id=$1",[id(970)]);
+  assert.equal((await serviceRecovery(recoveryVerify,recoveryArgs.slice(0,5))).rows[0].result.verified,false);
+  await db.query("update account_recovery_requests set expires_at=now()+interval '10 minutes' where id=$1",[id(970)]);
+  for(let attempt=0;attempt<5;attempt++) assert.equal((await serviceRecovery(recoveryVerify,[...recoveryArgs.slice(0,4),'c'.repeat(64)])).rows[0].result.verified,false);
+  assert.equal((await serviceRecovery(recoveryVerify,recoveryArgs.slice(0,5))).rows[0].result.verified,false);
+  await db.query('delete from account_recovery_requests where id=$1',[id(970)]);
+  await db.query("update accounts set contact_email='' where id=$1",[id(13)]);
   const staffUpdate = 'select * from admin_update_staff($1,null,null,$2)';
   assert.equal((await asUser(id(11), staffUpdate, [id(12), '담당 수업 메모'])).rows[0].id, id(12));
   assert.equal((await asUser(id(11), staffUpdate, [id(12), '담당 수업 메모'])).rows[0].token_version, 1, 'note-only change preserves login');
@@ -91,10 +125,10 @@ try {
   await verifyOperationsRegistration(db, asUser, id);
   await verifyMotionRounds(db, asUser, id);
   await verifyCoachService(db, asUser, id);
-  for (const actor of [11,12,13]) {
+  for (const actor of [10,11,12,13]) {
     assert.equal((await asUser(id(actor),patchSql,[id(40),JSON.stringify({phone:'123'})])).rows[0].phone,'123');
   }
-  for (const [actor,profile] of [[10,40],[10,42],[13,41],[16,40]]) {
+  for (const [actor,profile] of [[13,41],[16,40]]) {
     await assert.rejects(asUser(id(actor),patchSql,[id(profile),'{}']),{code:'42501'});
   }
   await assert.rejects(asUser(id(13),patchSql,[id(40),'{"reach_cm":180}']),{code:'42501'});
@@ -109,11 +143,11 @@ try {
     const result = await asUser(id(actor), 'select id from training_sessions');
     assert.equal(result.rows.length, count, `read scope for ${actor}`);
   }
-  for (const actor of [11, 12, 13]) {
+  for (const actor of [10, 11, 12, 13]) {
     const result = await asUser(id(actor), 'update training_sessions set ended_at=now() where id=$1 returning id', [id(20)]);
     assert.equal(result.rows.length, 1, `same-center/self allowed ${actor}`);
   }
-  for (const actor of [10, 14, 15, 16]) {
+  for (const actor of [14, 15, 16]) {
     const result = await asUser(id(actor), 'update training_sessions set ended_at=now() where id=$1 returning id', [id(20)]);
     assert.equal(result.rows.length, 0, `mutation denied ${actor}`);
   }
@@ -141,6 +175,13 @@ try {
   await assert.rejects(asUser(id(13),
     'select public.save_member_calibration($1,$2::jsonb)', [id(20), '{}']), { code: '42501' });
   const startSql = 'select * from public.start_training_session($1,$2::jsonb,$3,$4)';
+  for (const [member,center] of [[13,1],[15,2]]) {
+    const started = (await asUser(id(10),startSql,[id(member),'[]','free_training','admin-start-'+member])).rows[0];
+    assert.equal(started.center_id,id(center));
+    assert.equal(started.created_by,id(10));
+  }
+  assert.equal((await asUser(id(10),'delete from training_sessions where id=$1 returning id',[id(22)])).rows.length,1);
+  await assert.rejects(asUser(id(10),'insert into training_sessions(user_id,center_id) values($1,$2)',[id(15),id(1)]),{code:'42501'});
   const startArgs = [id(13), '[]', 'free_training', 'repeatable-request'];
   const ownerStarted = (await asUser(id(11), startSql, [id(13), '[]', 'free_training', 'owner-start-selected-member'])).rows[0];
   assert.equal(ownerStarted.user_id, id(13), 'owner-started workout belongs to selected member');

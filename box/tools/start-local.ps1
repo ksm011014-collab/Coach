@@ -8,11 +8,11 @@ $appUrl = 'http://127.0.0.1:8000'
 function Test-AppReady {
     try {
         $health = Invoke-RestMethod "$appUrl/api/system/health" -TimeoutSec 2
-        if ($health.status -ne 'ok' -or $health.service -ne 'boxing-coach-local' -or $health.capabilities.data_mode -ne 'supabase') {
-            throw 'Port 8000 is not a Supabase-mode BoxingCoach server. Stop the previous local server first.'
-        }
-        return $true
-    } catch [System.Net.WebException] { return $false }
+    } catch { return $false }
+    if ($health.status -ne 'ok' -or $health.service -ne 'boxing-coach-local' -or $health.capabilities.data_mode -ne 'supabase') {
+        throw 'Port 8000 is not a Supabase-mode BoxingCoach server. Stop the previous local server first.'
+    }
+    return $true
 }
 
 try {

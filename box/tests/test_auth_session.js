@@ -13,6 +13,28 @@ function setup() {
 }
 const response = (status,body={}) => ({status,ok:status>=200&&status<300,json:async()=>body});
 (async()=>{
+  const {context:languageContext} = setup();
+  let loginHidden = false;
+  const languageNode = {classList:{contains:()=>loginHidden,toggle(){},remove(){},add(){loginHidden=true;}}};
+  languageContext.document = {
+    documentElement:{dataset:{}},
+    querySelector:()=>languageNode,
+    querySelectorAll:()=>[],
+  };
+  languageContext.state.settings = {language:'en',theme:'dark'};
+  languageContext.state.user = {name:'Member',role:'MEMBER'};
+  languageContext.state.authMode = 'find_id';
+  languageContext.$ = ()=>languageNode;
+  for (const name of ['normalizeActiveView','renderNav','renderView','updateSessionControls','renderAccountRecovery']) languageContext[name] = ()=>{};
+  languageContext.roleLabel = value=>value;
+  vm.runInContext(fs.readFileSync('web/scripts/preferences.js','utf8'),languageContext);
+  languageContext.applyTheme();
+  assert.equal(languageContext.BoxingI18n.language,'ko','startup login stays Korean with saved English preference');
+  languageContext.renderApp();
+  assert.equal(languageContext.BoxingI18n.language,'en','signed-in screen restores saved language');
+  languageContext.renderAuthForm();
+  assert.equal(languageContext.BoxingI18n.language,'ko','auth and recovery return to Korean');
+  assert.equal(languageContext.state.settings.language,'en','auth does not overwrite language preference');
   const {context:c,saved} = setup();
   assert.equal(c.signupBirthdate('2000', '2', '29'), '2000-02-29');
   assert.throws(() => c.signupBirthdate('1900', '2', '29'));
@@ -94,43 +116,73 @@ const response = (status,body={}) => ({status,ok:status>=200&&status<300,json:as
   assert.doesNotMatch(staffHost.innerHTML,/id="accountCreateForm"/,'registration opens separately');
   const classes = new Set();
   const cards = [{inert:false},{inert:false}];
-  const frames = new Map();
   const timers = new Map();
   let handle = 0;
-  let clock = 0;
-  let removed = 0;
-  const panel = {clientWidth:1000,clientHeight:700,prepend(){},classList:{contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)}};
-  const introContext = {window:{},Math,Promise,Uint8Array,performance:{now:()=>clock},matchMedia:()=>({matches:false}),
-    requestAnimationFrame:callback=>{frames.set(++handle,callback);return handle;},cancelAnimationFrame:key=>frames.delete(key),
+  let plays = 0;
+  let created = 0;
+  let video;
+  const panel = {prepend(){},classList:{contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)}};
+  const introContext = {window:{},Promise,matchMedia:()=>({matches:false}),
     setTimeout:(callback,delay)=>{timers.set(++handle,{callback,delay});return handle;},clearTimeout:key=>timers.delete(key),
-    document:{querySelector:()=>panel,querySelectorAll:()=>cards,createElement:()=>({setAttribute(){},remove(){removed++;},getContext:()=>({fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}})})}};
+    document:{querySelector:()=>panel,querySelectorAll:()=>cards,createElement:()=>{
+      created++;
+      video={setAttribute(){},removeAttribute(){},remove(){},pause(){},load(){},classList:{add(){}},play(){plays++;return Promise.resolve();}};
+      return video;
+    }}};
   vm.createContext(introContext);
   vm.runInContext(fs.readFileSync('web/scripts/login-intro.js','utf8'),introContext);
   const intro = introContext.window.LoginIntro;
   intro.show();
-  const advance = time => {clock=time;const pending=[...frames.values()];frames.clear();pending.forEach(callback=>callback(time));};
-  advance(6000);
-  assert.equal(removed,0,'login background continues beyond five seconds');
-  assert.equal(frames.size,1);
+  assert.equal(created,0,'no idle animation');
   const entering = intro.enter();
-  assert.equal(intro.enter(),entering,'duplicate transition shares one completion');
+  assert.equal(intro.enter(),entering);
   assert.equal(cards.every(card=>card.inert),true);
-  assert.equal(classes.has('login-entering'),true);
-  const timer = [...timers.values()][0];
-  assert.equal(timer.delay,3000);
-  timer.callback();
+  assert.equal(plays,0,'fade precedes playback');
+  assert.equal(video.src,'/media/login-transition-clean.mp4');
+  [...timers.values()].find(timer=>timer.delay===450).callback();
+  assert.equal(plays,1);
+  let completed=false;
+  entering.then(()=>{completed=true;});
+  video.ontimeupdate();
+  await Promise.resolve();
+  assert.equal(completed,false);
+  video.onended();
   assert.equal(await entering,true);
   intro.stop();
-  assert.equal(frames.size,0);
   assert.equal(cards.every(card=>!card.inert),true);
-  intro.show();
   const cancelled = intro.enter();
   intro.stop();
-  assert.equal(await cancelled,false,'logout cancels pending transition');
-  introContext.matchMedia=()=>({matches:true});
-  intro.show();
-  advance(9000);
-  assert.equal(frames.size,0,'reduced motion uses static background');
-  assert.equal(await intro.enter(),true);
+  assert.equal(await cancelled,false);
+  const failed = intro.enter();
+  video.onerror();
+  assert.equal(await failed,true);
   intro.stop();
+  const stalled = intro.enter();
+  [...timers.values()].find(timer=>timer.delay===20000).callback();
+  assert.equal(await stalled,true);
+  intro.stop();
+  introContext.matchMedia=()=>({matches:true});
+  const before=created;
+  assert.equal(await intro.enter(),true);
+  assert.equal(created,before);
+  intro.reveal();
+  assert.equal(classes.has('login-arrived'),true);
+  intro.stop();
+  const loginFixture=setup().context;
+  const events=[];
+  let releaseLogin;
+  const animation=Promise.resolve(true);
+  loginFixture.window.LoginIntro={enter:()=>{events.push('animation');return animation;},stop:()=>events.push('stop')};
+  loginFixture.api=()=>{events.push('request');return new Promise(resolve=>{releaseLogin=resolve;});};
+  loginFixture.hydrate=async options=>{assert.equal(options.transition,animation);events.push('hydrate');};
+  const attempt=loginFixture.login('sample','sample');
+  await loginFixture.login('sample','sample');
+  assert.deepEqual(events,['animation','request']);
+  releaseLogin({token:'synthetic'});
+  await attempt;
+  assert.deepEqual(events,['animation','request','hydrate']);
+  loginFixture.api=async()=>{throw new Error('denied');};
+  await assert.rejects(loginFixture.login('sample','bad'),/denied/);
+  assert.equal(events.at(-1),'stop');
+  console.log('Login video sequencing, completion, cancellation, failures and duplicate login tests passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

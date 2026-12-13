@@ -55,6 +55,9 @@ export class CoachConversation {
       if (this.closed || controller.signal.aborted) return false;
       if (typeof response?.text!=='string' || !response.text.trim() || response.text.length>16000) throw new Error('invalid_response');
       const pair=[{role:'user',text},{role:'assistant',text:response.text.trim()}];
+      if (this.language==='en' && typeof response.english_feedback==='string' && response.english_feedback.length<=2000) {
+        pair[1].englishFeedback=response.english_feedback.trim();
+      }
       this.messages.push(...pair);
       this.messages=this.messages.slice(-20);
       for (const message of pair) { if (!this.closed) this.onMessage({...message}); }

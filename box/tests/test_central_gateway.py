@@ -25,6 +25,14 @@ class FakeGateway(SupabaseGateway):
 
 
 class CentralGatewayTests(unittest.TestCase):
+    def test_recovery_route_is_available_before_login(self):
+        gateway = FakeGateway([{'available': False}])
+        payload, status = gateway.route('POST', '/api/auth/recovery', {'action': 'status'}, '', '')
+        self.assertEqual(status, 200)
+        self.assertFalse(payload['available'])
+        self.assertEqual(gateway.calls[0][1], '/functions/v1/account-recovery')
+        self.assertEqual(gateway.calls[0][2]['body'], {'action': 'status'})
+
     def test_staff_notes_are_loaded_by_account_and_saved_atomically(self):
         account = {"id": "coach", "username": "coach", "role": "COACH", "center_id": "center"}
         gateway = FakeGateway([[account], [{"account_id": "coach", "note": "수업 담당"}]])
@@ -89,6 +97,11 @@ class CentralGatewayTests(unittest.TestCase):
         self.assertEqual(payload['revenue'][-1]['net'], -20)
         self.assertEqual(gateway.calls[0][1], '/rest/v1/rpc/operations_snapshot')
         self.assertEqual(gateway.calls[0][2]['token'], 'access')
+        gateway = FakeGateway([{'referenceDate': '2026-01-15', 'members': [], 'products': [], 'passes': [], 'attendance': [], 'notes': [], 'payments': []}])
+        payload, status = gateway.route('GET', '/api/operations', None, 'view_center=center-a&view_member=member-a', 'Bearer access')
+        self.assertEqual(status, 200)
+        self.assertEqual(gateway.calls[0][1], '/rest/v1/rpc/platform_screen_snapshot')
+        self.assertEqual(gateway.calls[0][2]['body'], {'p_center_id': 'center-a', 'p_member_id': 'member-a'})
         gateway = FakeGateway([{'id': 'product'}])
         payload, status = gateway.route('POST', '/api/operations', {'operation': 'product.save', 'input': {'name': 'Product'}, 'request_id': 'stable'}, '', 'Bearer access')
         self.assertEqual(payload['result']['id'], 'product')
@@ -99,6 +112,13 @@ class CentralGatewayTests(unittest.TestCase):
         self.assertEqual(result['result']['id'], 'registered-member')
         self.assertEqual(gateway.calls[0][1], '/functions/v1/register-member')
         self.assertEqual(gateway.calls[0][2]['body']['request_id'], 'registration-key')
+        gateway = FakeGateway([{'id': 'product'}])
+        gateway.operations_mutate('access', {'center_id': 'center-b', 'operation': 'product.save', 'input': {'name': 'Product'}, 'request_id': 'platform-key'})
+        self.assertEqual(gateway.calls[0][1], '/rest/v1/rpc/platform_operations_mutate')
+        self.assertEqual(gateway.calls[0][2]['body']['p_center_id'], 'center-b')
+        gateway = FakeGateway([{'result': {'id': 'registered-member'}}])
+        gateway.operations_mutate('access', {'center_id': 'center-b', 'operation': 'member.create', 'input': {'name': 'Synthetic'}, 'request_id': 'platform-registration'})
+        self.assertEqual(gateway.calls[0][2]['body']['center_id'], 'center-b')
 
     def test_missing_resource_ids_return_not_found_without_remote_calls(self):
         gateway = FakeGateway([])

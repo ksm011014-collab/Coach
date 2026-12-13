@@ -168,10 +168,9 @@ button:hover {
   flex: 0 0 auto;
   width: 40px;
   aspect-ratio: 1 / 1;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  background: conic-gradient(from 40deg, transparent, rgba(46, 232, 255, 0.85), transparent 58%);
-  box-shadow: rgba(46, 232, 255, 0.45) 0px 0px 26px;
+  border: 1px solid #b69a5c55;
+  border-radius: 10px;
+  background: #000 url('/icons/company-mark.png') center / contain no-repeat;
 }
 
 .brand strong {
@@ -317,10 +316,9 @@ nav {
   position: relative;
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(420px, 1fr) 500px;
-  gap: 40px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  padding: 72px;
+  padding: 24px;
   background: var(--login-bg);
 }
 
@@ -445,10 +443,13 @@ h1 {
 
 .auth-card {
   place-self: center;
-  width: 500px;
-  height: min(620px, -96px + 100vh);
+  width: min(500px, 100%);
+  min-height: 0;
+  height: auto;
+  display: grid;
+  grid-template-rows: auto auto;
   margin-top: 0px;
-  transform: translateX(-34px);
+  transform: none;
   background: rgba(3, 14, 23, 0.78);
   border: 1px solid rgba(99, 234, 255, 0.32);
   border-radius: 6px;
@@ -472,7 +473,7 @@ h1 {
 }
 
 .auth-card::after {
-  content: "SECURE ACCESS";
+  content: none;
   position: absolute;
   right: 28px;
   top: 20px;
@@ -484,19 +485,25 @@ h1 {
 
 .auth-logo {
   display: flex;
+  flex-direction: column;
+  align-self: start;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   padding: 0px 0px 28px;
 }
 
+.auth-logo h1 { margin: 0; font-size: clamp(24px, 5vw, 30px); line-height: 1.3; letter-spacing: 1px; text-align: center; }
+.auth-fields { min-width: 0; }
+.auth-logo img { display: block; width: 80px; height: 80px; object-fit: contain; background: #000; border-radius: 14px; }
+
 .auth-logo-mark {
-  width: 19px;
-  height: 19px;
-  border-width: 4px;
-  border-style: solid;
-  border-color: rgb(36, 59, 255) rgb(46, 232, 255) rgb(36, 59, 255) rgb(36, 59, 255);
-  border-image: none;
-  border-radius: 50%;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #b69a5c55;
+  border-radius: 12px;
+  background: #000 url('/icons/company-mark.png') center / contain no-repeat;
 }
 
 .auth-logo strong {
@@ -570,7 +577,7 @@ input:focus {
 
 .auth-card.signup-mode {
   padding: 16px 28px 18px;
-  transform: translateX(-34px);
+  transform: none;
 }
 
 .auth-card.signup-mode .auth-logo {
@@ -636,16 +643,23 @@ input:focus {
 }
 
 .auth-links {
-  display: grid;
-  grid-template-columns: 1fr 1px 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 14px;
   margin-top: 14px;
 }
 
-.auth-links span {
-  height: 13px;
-  background: rgba(99, 234, 255, 0.28);
+[data-recovery-verification],
+[data-recovery-verification] label {
+  display: grid;
+  gap: 10px;
+}
+
+.auth-links .link-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .link-button {
@@ -856,8 +870,8 @@ input:focus {
   padding: 24px;
 }
 
-.workspace-content { min-width: 0; }
-.workspace-heading { margin: 0 0 24px; padding: 4px 0; }
+.workspace-content { min-width: 0; width: 100%; max-width: 1440px; margin-inline: auto; }
+.workspace-heading { margin: 0 0 24px; padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
 .workspace-heading h2 { font-size: clamp(24px, 2.5vw, 32px); letter-spacing: -.035em; }
 
 .panel {
@@ -879,10 +893,13 @@ h2 {
 
 .view-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-  margin-top: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 24px;
+  margin-top: 0;
 }
+
+.view-grid > * { min-width: 0; }
 
 .admin-board {
   border: 1px solid rgba(99, 234, 255, 0.22);
@@ -1125,16 +1142,20 @@ h2 {
 .settings-layout {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
   gap: 16px;
-  margin-top: 18px;
+  margin-top: 0;
 }
+
+.settings-layout > :not(.settings-panel) { grid-column: 1 / -1; margin: 0; }
 
 .settings-panel {
   display: grid;
   align-content: start;
   gap: 14px;
   width: 100%;
+  min-width: 0;
 }
 
 .settings-heading small,
@@ -1273,6 +1294,7 @@ h2 {
 
 .settings-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 0px 0px;
@@ -1431,9 +1453,9 @@ h2 {
     min-height: 760px;
   }
   .login-panel {
-    min-height: 100vh;
+    min-height: 100dvh;
     grid-template-columns: 1fr;
-    padding: 0px;
+    padding: 24px 18px;
   }
   .intro {
     min-height: 330px;
@@ -1441,13 +1463,13 @@ h2 {
     justify-content: center;
   }
   .auth-card {
-    width: calc(100% - 36px);
+    width: min(500px, 100%);
     height: auto;
-    margin: 22px auto 40px;
+    margin: 0;
     transform: none;
   }
   .auth-card.signup-mode {
-    margin-top: 18px;
+    margin-top: 0;
     transform: none;
   }
   h1 {
@@ -1713,10 +1735,58 @@ h2 {
 .recording-viewer { width: min(900px, 94vw); max-height: 92vh; background: var(--panel, #17212b); color: var(--text, #fff); border-radius: 12px; }
 .recording-viewer video { display: block; width: 100%; max-height: 65vh; background: #000; }
 .login-panel { position: relative; isolation: isolate; overflow: hidden; }
-.login-warp { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; border-radius: inherit; opacity: 1; transform-origin: 48% 50%; }
+.login-transition-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; pointer-events: none; z-index: 2; border-radius: inherit; opacity: 0; }
+.login-transition-video.is-playing { opacity: 1; }
 .login-panel > .intro, .login-panel > .auth-card { transition: opacity .45s ease, transform .45s ease; }
 .login-entering > .intro, .login-entering > .auth-card { opacity: 0; transform: translateY(-12px); pointer-events: none; }
 .login-entering::before { opacity: 0; transition: opacity .45s ease; }
-.login-entering .login-warp { animation: login-warp-enter 3s cubic-bezier(.3,0,.85,1) both; }
-@keyframes login-warp-enter { 0%, 15% { transform: scale(1); } 100% { transform: scale(4); } }
-@media (prefers-reduced-motion: reduce) { .login-panel > .intro, .login-panel > .auth-card { transition: none; } .login-entering .login-warp { animation: none; } }
+.login-arrived { animation: login-screen-reveal .6s ease both; }
+@keyframes login-screen-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .login-panel > .intro, .login-panel > .auth-card { transition: none; } .login-arrived { animation: none; } }
+.jump-rope-panel video { transform: scaleX(-1); }
+.jump-rope-live-pace { right: 24px; bottom: 24px; width: 310px; pointer-events: none; }
+.jump-rope-live-pace > strong { font-size: 14px; }
+.jump-rope-live-pace > span { float: right; }
+.jump-rope-live-pace svg { width: 100%; display: block; color: var(--text); }
+.jump-rope-live-pace svg text { fill: currentColor; font-size: 10px; }
+.jump-rope-live-pace small { font-size: 11px; }
+.jump-rope-heading { top: 24px; left: 24px; right: 24px; display: flex; align-items: center; gap: 20px; }
+.jump-rope-heading > div { margin-right: auto; }
+.jump-rope-heading strong { display: block; font-size: 20px; }
+.jump-rope-heading small { display: block; margin-top: 4px; }
+.jump-rope-heading label { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.jump-rope-heading select { width: 180px; max-width: 100%; }
+.jump-rope-stats { top: 132px; left: 24px; right: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; text-align: center; pointer-events: none; }
+.jump-rope-stats strong { display: block; margin-top: 6px; font-size: clamp(22px, 3vw, 42px); font-variant-numeric: tabular-nums; }
+.jump-rope-controls { bottom: 24px; left: 24px; width: min(620px, calc(100% - 382px)); }
+.jump-rope-controls p { margin: 0 0 6px; }
+.jump-rope-controls .session-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 14px; }
+.jump-rope-controls .session-actions button { min-height: 42px; font-size: 14px; }
+.jump-rope-history { width: min(900px, calc(100vw - 32px)); max-height: 85dvh; padding: 24px; overflow: auto; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.jump-rope-history::backdrop { background: rgba(0, 0, 0, .65); }
+.jump-rope-history header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+@media (max-width: 700px) {
+  .jump-rope-heading { top: 12px; left: 12px; right: 12px; padding: 12px; gap: 10px; flex-wrap: wrap; }
+  .jump-rope-heading > div { flex-basis: 100%; }
+  .jump-rope-heading label { flex: 1; }
+  .jump-rope-heading select { width: 120px; }
+  .jump-rope-stats { top: 172px; left: 12px; right: 12px; padding: 12px 8px; gap: 6px; }
+  .jump-rope-stats span { font-size: 12px; }
+  .jump-rope-stats strong { font-size: clamp(18px, 4vw, 26px); }
+  .jump-rope-controls { bottom: 12px; left: 12px; width: calc(100% - 24px); padding: 12px; }
+  .jump-rope-live-pace { right: 12px; bottom: 190px; width: 210px; padding: 10px; }
+}
+@media (max-height: 540px) and (min-width: 701px) {
+  .jump-rope-heading { top: 12px; left: 12px; right: 220px; padding: 10px; gap: 10px; }
+  .jump-rope-heading select { width: 120px; }
+  .jump-rope-heading small { display: none; }
+  .jump-rope-stats { top: 12px; left: auto; right: 12px; width: 190px; grid-template-columns: 1fr; gap: 10px; padding: 12px; }
+  .jump-rope-stats strong { font-size: 24px; margin-top: 0; }
+  .jump-rope-controls { bottom: 12px; left: 12px; transform: none; width: calc(100% - 244px); }
+  .jump-rope-live-pace { right: 12px; bottom: 12px; width: 190px; padding: 8px; }
+}
+ .jump-rope-chart { display: flex; align-items: flex-end; gap: 14px; overflow-x: auto; min-height: 170px; padding: 12px 0; }
+ .jump-rope-chart > div { display: flex; flex-direction: column; align-items: center; min-width: 52px; }
+ .jump-rope-chart i { display: block; width: 28px; background: #36a59a; border-radius: 4px 4px 0 0; }
+ .jump-rope-panel table { width: 100%; text-align: left; margin-top: 18px; }
+ .jump-rope-panel td, .jump-rope-panel th { padding: 8px; }

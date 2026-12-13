@@ -27,18 +27,20 @@ window.RoundCoach = (() => {
         summary.appendChild(paragraph);
       }
       let activeProvider = provider;
-      if (!activeProvider) { try { activeProvider = await window.CoachApi?.connect(session, target, () => dialog === target); } catch (_) {} }
+      let connectionError = null;
+      if (!activeProvider) { try { activeProvider = await window.CoachApi?.connect(session, target, () => dialog === target); } catch (error) { connectionError = error; } }
       if (dialog !== target) return;
       const {CoachVoice} = await import('/scripts/coach-voice.mjs');
       if (dialog !== target) return;
-      const {createNativeVoice, loadVoiceSettings} = await import('/scripts/coach-native-voice.mjs');
+      const {createNativeVoice, createBrowserVoice, loadVoiceSettings} = await import('/scripts/coach-native-voice.mjs');
       const voiceSettings = loadVoiceSettings(localStorage);
       let voiceProvider = activeProvider?.voice;
       if (!voiceProvider && typeof desktopBridge !== 'undefined' && desktopBridge) {
         try { voiceProvider = await createNativeVoice(desktopBridge, voiceSettings); } catch (_) {}
       }
+      if (!voiceProvider) voiceProvider = createBrowserVoice(voiceSettings);
       if (dialog !== target) { voiceProvider?.stop(); return; }
-      if (!activeProvider?.voice && typeof desktopBridge !== 'undefined' && desktopBridge) {
+      if (!activeProvider?.voice && ((typeof desktopBridge !== 'undefined' && desktopBridge) || state.localSpeechAvailable)) {
         const {withLocalInput} = await import('/scripts/coach-local-input.mjs');
         voiceProvider = withLocalInput(voiceProvider,(path,options)=>platformApiFetch(path,{...options,headers:{...options.headers,Authorization:`Bearer ${state.token}`}}));
       }
@@ -61,7 +63,7 @@ window.RoundCoach = (() => {
         playback.textContent = busy ? t('음성 중단') : t('답변 듣기');
         playback.disabled = !busy && !voice?.supports('speak');
         voiceStatus.setAttribute('aria-busy', String(state === 'transcribing' || state === 'preparing-input' || state === 'preparing-output'));
-        voiceStatus.textContent = {idle:voice?.supports('listen') || voice?.supports('speak')?t('음성 대기'):t('음성 서비스 미연결'), 'preparing-input':t('마이크 준비 중'), 'preparing-output':t('음성 준비 중'),listening:t('마이크 수집 중 · 입력 중단 가능'),transcribing:t('음성을 텍스트로 변환 중'),speech_model_missing:t('음성인식 모델이 없습니다. 최신 Windows 배포본을 설치하세요.'),speech_no_voice:t('인식된 음성이 없습니다. 다시 말하거나 텍스트를 입력하세요.'),speech_busy:t('이전 음성 변환이 진행 중입니다. 잠시 후 다시 시도하세요.'),speech_voice_missing:t('선택 언어의 음성이 없습니다. Windows 설정의 언어 및 지역에서 음성을 설치하세요.'),playing:t('음성 재생 중'),denied:t('마이크 권한이 거부됐습니다. 텍스트로 질문할 수 있습니다.'),timeout:t('음성 처리 시간이 초과됐습니다.'),error:t('음성 처리 실패 · 다시 시도할 수 있습니다.')}[state];
+        voiceStatus.textContent = {idle:voice?.supports('listen') || voice?.supports('speak')?t('음성 대기'):t('음성 서비스 미연결'), 'preparing-input':t('마이크 준비 중'), 'preparing-output':t('음성 준비 중'),listening:t('마이크 수집 중 · 입력 중단 가능'),transcribing:t('음성을 텍스트로 변환 중'),speech_model_missing:t('음성인식 모델이 없습니다. 최신 Windows 배포본을 설치하세요.'),speech_no_voice:t('인식된 음성이 없습니다. 다시 말하거나 텍스트를 입력하세요.'),speech_busy:t('이전 음성 변환이 진행 중입니다. 잠시 후 다시 시도하세요.'),speech_voice_missing:t('선택 언어의 음성이 없습니다. Windows 설정의 언어 및 지역에서 음성을 설치하세요.'),speech_playback_denied:t('브라우저가 음성 재생을 차단했습니다. 답변 듣기를 눌러 다시 시도하세요.'),playing:t('음성 재생 중'),denied:t('마이크 권한이 거부됐습니다. 텍스트로 질문할 수 있습니다.'),timeout:t('음성 처리 시간이 초과됐습니다.'),error:t('음성 처리 실패 · 다시 시도할 수 있습니다.')}[state];
       },onLevel:level=>{
         if (dialog===target) target.querySelector('.coach-hologram').style.setProperty('--voice-level',String(level));
       },onTranscript:text=>{
@@ -80,14 +82,20 @@ window.RoundCoach = (() => {
       const hasLanguageVoice = !voiceProvider?.voices || voiceProvider.voices.some(item => item.language.toLowerCase().startsWith((window.BoxingI18n?.language || 'ko') + '-'));
       playback.disabled = !voice.supports('speak') || !hasLanguageVoice;
       if (!hasLanguageVoice) voiceStatus.textContent = t('선택 언어의 음성이 없습니다. Windows 설정의 언어 및 지역에서 음성을 설치하세요.');
-      if (voiceSettings.enabled && voiceSettings.autoRead && hasLanguageVoice) voice.speak(target.querySelector('[data-coach-summary]').textContent);
-      if (!activeProvider) {
-        input.disabled = false;
-        input.placeholder = t('텍스트를 입력할 수 있습니다. AI 연결을 확인하세요.');
-        status.textContent = t('AI 대화 서비스가 연결되지 않았습니다.');
-        return;
-      }
-      conversation = new CoachConversation({provider:activeProvider,session,language:window.BoxingI18n?.language || 'ko',onState:(state, errorMessage)=>{
+      if (voiceSettings.enabled && voiceSettings.autoRead && hasLanguageVoice && !voiceProvider?.requiresUserActivation) voice.speak(target.querySelector('[data-coach-summary]').textContent);
+      const chatProvider = {async reply(request) {
+        if (!activeProvider) {
+          activeProvider = await window.CoachApi?.connect(session, target, () => dialog === target && !request.signal.aborted);
+        }
+        if (request.signal.aborted || dialog !== target) throw new Error('cancelled');
+        if (!activeProvider) {
+          const error = new Error('coach_unavailable');
+          error.userMessage = t('AI 대화 서비스가 연결되지 않았습니다.');
+          throw error;
+        }
+        return activeProvider.reply(request);
+      }};
+      conversation = new CoachConversation({provider:chatProvider,session,language:window.BoxingI18n?.language || 'ko',onState:(state, errorMessage)=>{
         if (dialog !== target) return;
         input.disabled = send.disabled = state === 'loading';
         microphone.disabled = state === 'loading' || !voice?.supports('listen');
@@ -102,6 +110,19 @@ window.RoundCoach = (() => {
         const text = document.createElement('p');
         text.textContent = message.text;
         item.append(name,text);
+        if (message.role==='assistant' && conversation.language==='en' && message.englishFeedback) {
+          const feedback=document.createElement('aside');
+          feedback.className='coach-english-feedback';
+          const heading=document.createElement('strong');
+          heading.textContent=t('영어 표현 피드백');
+          const expression=document.createElement('p');
+          expression.textContent=message.englishFeedback;
+          feedback.append(heading,expression);
+          const workout=document.createElement('div');
+          workout.append(name,text);
+          item.append(workout,feedback);
+          item.classList.add('coach-message-with-english');
+        }
         messages.appendChild(item);
         while (messages.children.length>41) messages.children[1].remove();
         messages.scrollTop = messages.scrollHeight;
@@ -114,7 +135,7 @@ window.RoundCoach = (() => {
       input.disabled = send.disabled = false;
       input.maxLength = 2000;
       input.placeholder = t('운동에 대해 질문하세요');
-      status.textContent = t('AI 대화 연결됨 · 질문과 운동 요약이 대화 서비스로 전달됩니다.');
+      status.textContent = activeProvider ? t('AI 대화 연결됨 · 질문과 운동 요약이 대화 서비스로 전달됩니다.') : connectionError?.userMessage || t('AI 대화 서비스가 연결되지 않았습니다.');
       target.querySelector('form').addEventListener('submit',async event=>{
         event.preventDefault();
         const active = conversation;

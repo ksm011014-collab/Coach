@@ -3,6 +3,106 @@ const PLATFORM_FEATURE_PRESETS = [
   ["pwa.enabled", "웹앱 설치 기능"],
 ];
 
+function renderPlatformScreens(role, initialScreen = null) {
+  const U = OperationsUI;
+  const host = document.createElement('section');
+  host.className = 'operations op-embedded';
+  host.style.gridColumn = '1 / -1';
+  $('#viewContent').replaceChildren(host);
+  if (state.user?.role !== 'PLATFORM_ADMIN') { host.textContent = t('플랫폼 관리자 권한이 필요합니다.'); return; }
+  const actorId = state.user.id;
+  const current = () => host.isConnected && state.user?.id === actorId && state.user?.role === 'PLATFORM_ADMIN';
+  const memberMode = role === 'MEMBER';
+  let centerId = state.selectedPlatformCenterId || state.platformCenters[0]?.id || '';
+  let memberId = '';
+  let members = [];
+  let screen = initialScreen || (memberMode ? 'home' : 'dashboard');
+  let generation = 0;
+  const items = memberMode
+    ? [['home','내 이용 현황'],['workouts','운동 기록'],['memberAttendance','출석'],['profile','정보 변경']]
+    : [['dashboard','대시보드'],['members','회원 관리'],['levelCombos','레벨별 콤보'],['staff','계정 권한'],['attendance','출석'],['payments','수납'],['workouts','운동 기록'],['center','센터 정보']];
+  function frame() {
+    host.innerHTML = `<h2>${t(memberMode ? '회원 화면' : '관장 화면')}</h2><p>${t('선택한 센터·회원의 정보를 관리합니다. 변경 내역은 어드민 계정으로 기록됩니다.')}</p>
+      ${U.field('viewCenter', t('센터 선택'), centerId, {options:[['',t('선택하세요')],...state.platformCenters.map(center => [center.id,center.name])]})}
+      ${memberMode ? U.field('viewMember',t('회원 선택'),memberId,{options:[['',t('선택하세요')],...members.map(member => [member.id,member.name])]}) : ''}
+      <nav class="op-toolbar" aria-label="${t('화면 선택')}">${items.map(([key,label]) => `<button type="button" data-screen="${key}" aria-pressed="${screen === key}">${t(label)}</button>`).join('')}</nav>
+      <p>${t('운동 세션과 장치 설정은 왼쪽의 기존 메뉴에서 확인할 수 있습니다.')}</p><div data-screen-content></div>`;
+    host.querySelector('[name="viewCenter"]').addEventListener('change', event => {
+      centerId = event.target.value; state.selectedPlatformCenterId = centerId; memberId = ''; members = []; screen = memberMode ? 'home' : 'dashboard'; frame(); load();
+    });
+    host.querySelector('[name="viewMember"]')?.addEventListener('change', event => { memberId = event.target.value; frame(); load(); });
+    host.querySelectorAll('[data-screen]').forEach(button => button.addEventListener('click', () => { screen = button.dataset.screen; frame(); load(); }));
+  }
+  function path(date) {
+    const query = new URLSearchParams({view_center:centerId});
+    if (memberMode && memberId) query.set('view_member',memberId);
+    if (date) query.set('date',date);
+    return `/operations?${query}`;
+  }
+  async function load() {
+    const ticket = ++generation;
+    let content = host.querySelector('[data-screen-content]');
+    if (!centerId) { content.textContent = t('센터를 선택하세요.'); return; }
+    content.innerHTML = `<p role="status" aria-busy="true">${t('불러오는 중…')}</p>`;
+    try {
+      const data = await api(path());
+      if (!current() || ticket !== generation) return;
+      if (!Array.isArray(data.workouts) || !Array.isArray(data.training_combos)) throw new Error(t('화면 조회 서비스 연결 준비 중입니다.'));
+      data.operationsConnected = true;
+      if (memberMode && !memberId) {
+        members = data.members;
+        frame();
+        host.querySelector('[data-screen-content]').textContent = t('회원을 선택하세요.');
+        return;
+      }
+      content = host.querySelector('[data-screen-content]');
+      if (screen === 'levelCombos') {
+        renderLevelCombos(content, centerId);
+      } else if (screen === 'staff') {
+        content.innerHTML = U.table([t('이름'),t('아이디'),t('권한'),t('상태')],data.staff.map(account => [U.escape(account.name),U.escape(account.username),U.escape(account.role),U.badge(account.status)])) + `<button type="button" data-manage-accounts>${t('계정 권한 관리')}</button>`;
+        content.querySelector('[data-manage-accounts]').addEventListener('click', () => { state.activeView = 'accounts'; renderApp(); });
+      } else if (screen === 'center') {
+        renderCenterInfo(content, centerId);
+      } else if (screen === 'profile') {
+        const profile = data.members.find(member => member.id === memberId);
+        if (!profile) throw new Error(t('회원 정보를 찾을 수 없습니다.'));
+        mountOperations({host:content,adapter:createLiveOperations(centerId,memberId),user:state.user,initialView:'members',onStartMember:startPlatformMemberSession});
+      } else if (screen === 'memberAttendance') {
+        content.innerHTML = U.table([t('날짜'),t('상태')],data.attendance.map(visit => [U.escape(visit.visited_on),U.badge(visit.status)]));
+      } else {
+        const fixedCenter = centerId, fixedMember = memberId;
+        const live = createLiveOperations(centerId,memberMode ? memberId : null);
+        const adapter = {...live,snapshot:async date => {
+          if (!current() || ticket !== generation || fixedCenter !== centerId || fixedMember !== memberId) throw new Error(t('조회 화면이 변경되었습니다.'));
+          const result = await live.snapshot(date);
+          if (!current() || ticket !== generation) throw new Error(t('조회 화면이 변경되었습니다.'));
+          return {...result,operationsConnected:true};
+        }};
+        mountOperations({host:content,adapter,user:{...state.user,id:memberMode ? memberId : actorId},initialView:screen,onStartMember:startPlatformMemberSession,onRecording:playRecording,onDownload:downloadRecording});
+      }
+    } catch (error) {
+      if (!current() || ticket !== generation) return;
+      content.innerHTML = `<p role="alert">${U.escape(error.message)}</p><button type="button">${t('다시 조회')}</button>`;
+      content.querySelector('button').addEventListener('click',load);
+    }
+  }
+  frame();
+  load();
+}
+
+async function startPlatformMemberSession(userId) {
+  if (state.user?.role !== 'PLATFORM_ADMIN') throw new Error(t('플랫폼 관리자 권한이 필요합니다.'));
+  if (state.activeSessionId || state.sessionBusy || window.RoundCoach?.isBlocking()) throw new Error(t('현재 운동을 종료한 뒤 회원을 변경하세요.'));
+  const result = await api('/members');
+  const member = result.members.find(row => row.user_id === userId);
+  if (!member) throw new Error(t('운동할 회원을 선택해주세요.'));
+  state.members = result.members;
+  state.selectedMemberId = member.id;
+  state.activeView = 'coach';
+  renderApp();
+  await startSession();
+}
+
 const PLATFORM_VALUE_LABELS = {
   ACTIVE: "이용 중",
   SUSPENDED: "일시 정지",

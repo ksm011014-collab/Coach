@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import webbrowser
 import secrets
 import sqlite3
@@ -277,6 +278,9 @@ class ApiHandler(SimpleHTTPRequestHandler):
         except (ValueError, TypeError, KeyError) as exc:
             self.respond({"error": str(exc) if isinstance(exc, ValueError) else "invalid request fields"}, HTTPStatus.BAD_REQUEST)
         except Exception as exc:
+            frames = traceback.extract_tb(exc.__traceback__)
+            locations = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" for frame in frames)
+            print(f"REQUEST_ERROR {type(exc).__name__} {locations}", file=sys.stderr, flush=True)
             self.respond({"error": "server error"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def bridge_request_allowed(self, path: str) -> bool:

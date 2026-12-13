@@ -4,8 +4,8 @@ function openAccountModal() {
   const U = OperationsUI;
   const F = U.field;
   U.modal({
-    title: t("내 프로필 수정"),
-    content: F("name", t("이름"), profile.name || state.user.name, { max: 100 }) + F("phone", t("전화번호"), profile.phone, { required: false, max: 30 }) + F("gender", t("성별"), profile.gender, { required: false, options: [["", t("선택 안 함")], ["male", t("남성")], ["female", t("여성")], ["other", t("기타")]] }) + F("height_cm", t("키 (cm)"), profile.height_cm || "", { type: "number", required: false }) + F("weight_kg", t("몸무게 (kg)"), profile.weight_kg || "", { type: "number", required: false }) + F("stance", t("스탠스"), profile.stance || "orthodox", { options: [["orthodox", t("오소독스")], ["southpaw", t("사우스포")]] }) + F("injury_note", t("주의 사항"), profile.injury_note, { multiline: true, required: false, max: 2000 }),
+    title: t("정보 변경"),
+    content: F("birthdate", t("생년월일"), profile.birthdate, { type: "date", required: false }) + F("name", t("이름"), profile.name || state.user.name, { max: 100 }) + F("phone", t("전화번호"), profile.phone, { required: false, max: 30 }) + F("gender", t("성별"), profile.gender, { required: false, options: [["", t("선택 안 함")], ["male", t("남성")], ["female", t("여성")], ["other", t("기타")]] }) + F("height_cm", t("키 (cm)"), profile.height_cm || "", { type: "number", required: false }) + F("weight_kg", t("몸무게 (kg)"), profile.weight_kg || "", { type: "number", required: false }) + F("stance", t("스탠스"), profile.stance || "orthodox", { options: [["orthodox", t("오소독스")], ["southpaw", t("사우스포")]] }) + F("injury_note", t("주의 사항"), profile.injury_note, { multiline: true, required: false, max: 2000 }),
     save: async values => {
       for (const key of ["height_cm", "weight_kg"]) {
         if (values[key] === "") delete values[key];
@@ -15,7 +15,7 @@ function openAccountModal() {
       state.profile = result.member;
       state.user.name = result.member.name || state.user.name;
     },
-    onSaved: () => { setSettingsMessage(t("프로필을 수정했습니다.")); renderSettings(); },
+    onSaved: () => { setSettingsMessage(t("프로필을 수정했습니다.")); renderSettings(); $("#userName").textContent = `${state.user.name} · ${roleLabel(state.user.role)}`; },
   });
 }
 

@@ -1,5 +1,6 @@
 let authRefreshPending = null;
 let authSessionGeneration = 0;
+let loginPending = false;
 
 async function api(path, options = {}, allowRefresh = true) {
   const requestToken = state.token;
@@ -98,12 +99,20 @@ function localizedApiError(status) {
 }
 
 async function login(username, password) {
-  const payload = await api("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ username, password }),
-  });
-  await applyAuthSession(payload);
-  await hydrate({ transition: true });
+  if (loginPending) return;
+  loginPending = true;
+  const transition = window.LoginIntro?.enter();
+  try {
+    const payload = await api("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+    await applyAuthSession(payload);
+    await hydrate({ transition: transition || false });
+  } catch (error) {
+    window.LoginIntro?.stop();
+    throw error;
+  } finally { loginPending = false; }
 }
 
 async function signup(form) {
@@ -183,10 +192,11 @@ async function hydrate({ transition = false } = {}) {
     state.localRecordings = await loadLocalRecordings();
     if (transition && window.LoginIntro) {
       const generation = authSessionGeneration;
-      const entered = await window.LoginIntro.enter();
+      const entered = await (transition === true ? window.LoginIntro.enter() : transition);
       if (!entered || !state.token || generation !== authSessionGeneration) return;
     }
     renderApp();
+    if (transition) window.LoginIntro?.reveal();
   } catch (error) {
     console.warn(error);
     if (error.status === 401) await clearAuthSession();
@@ -207,11 +217,13 @@ async function hydrate({ transition = false } = {}) {
 }
 
 function renderLoggedOut() {
+  window.JumpRope?.dispose();
   window.LoginIntro?.stop();
   $("#app").className = "shell auth-shell";
   $("#sidebar").classList.add("hidden");
   $("#loginPanel").classList.remove("hidden");
   $("#hud").classList.add("hidden");
+  $("#jumpRopeHud")?.classList.add("hidden");
   $("#workspace").classList.add("hidden");
   $("#nav").innerHTML = "";
   renderAuthForm();
@@ -224,8 +236,10 @@ function renderApp() {
   $("#app").className = `shell ${state.sidebarCollapsed ? "sidebar-collapsed" : ""}`;
   $("#sidebar").classList.remove("hidden");
   $("#loginPanel").classList.add("hidden");
-  $("#workspace").classList.toggle("hidden", state.activeView === "coach");
+  applyTheme();
+  $("#workspace").classList.toggle("hidden", ["coach", "jumpRope"].includes(state.activeView));
   $("#hud").classList.toggle("hidden", state.activeView !== "coach");
+  $("#jumpRopeHud")?.classList.toggle("hidden", state.activeView !== "jumpRope");
   $("#userName").textContent = `${state.user.name} · ${roleLabel(state.user.role)}`;
   $("#sidebarToggle").title = t(state.sidebarCollapsed ? t("사이드바 열기") : "사이드바 접기");
   renderNav();
@@ -234,6 +248,9 @@ function renderApp() {
 }
 
 function renderAuthForm() {
+  BoxingI18n.setLanguage("ko");
+  state.accountRecovery = null;
+  if (["find_id", "reset_password"].includes(state.authMode)) { renderAccountRecovery(); return; }
   const config = authDefaults[state.authMode];
   state.usernameChecked = "";
   document.querySelector(".auth-card").classList.toggle("signup-mode", state.authMode === "signup");
@@ -248,7 +265,7 @@ function renderAuthForm() {
   const links =
     state.authMode === "signup"
       ? `<div class="signup-actions"><button id="authSubmit">${t(config.button)}</button><button type="button" class="back-button" data-auth-link="member">${t("뒤로가기")}</button></div>`
-      : `<div class="auth-links"><button type="button" class="link-button" data-auth-link="signup">${t("센터/회원 가입하기")}</button><span></span><button type="button" class="link-button">${t("비밀번호 찾기")}</button></div>`;
+      : `<div class="auth-links"><button type="button" class="link-button" data-auth-link="signup">${t("센터/회원 가입하기")}</button><button type="button" class="link-button" data-auth-link="find_id">${t("아이디 찾기")}</button><button type="button" class="link-button" data-auth-link="reset_password">${t("비밀번호 찾기")}</button></div>`;
   $("#loginForm").innerHTML = [
     ...config.fields.map(renderField),
     extras,
@@ -268,6 +285,69 @@ function renderAuthForm() {
   }
   setupSignupRoleFields();
   setupSignupInputs();
+}
+
+function renderAccountRecovery() {
+  const recovery = {purpose:state.authMode,available:false,busy:false,challengeId:null};
+  state.accountRecovery = recovery;
+  document.querySelector('.auth-card').classList.remove('signup-mode');
+  document.querySelector('.auth-tabs').classList.add('hidden');
+  const reset = recovery.purpose === 'reset_password';
+  $('#loginForm').innerHTML = `<h2>${t(reset ? '비밀번호 찾기' : '아이디 찾기')}</h2>
+    <p>${t('가입할 때 등록한 이메일로 본인을 확인합니다.')}</p>
+    ${reset ? `<input name="username" autocomplete="username" placeholder="${t('아이디')}" aria-label="${t('아이디')}" required />` : ''}
+    <input name="email" type="email" autocomplete="email" placeholder="${t('가입 이메일')}" aria-label="${t('가입 이메일')}" required />
+    <div data-recovery-verification></div>
+    <button id="authSubmit" disabled>${t('인증번호 받기')}</button>
+    <button type="button" class="back-button" data-recovery-back>${t('로그인으로 돌아가기')}</button>
+    <p id="authMessage" class="form-message" role="status">${t('복구 서비스 확인 중')}</p>`;
+  $('#loginForm').querySelector('[data-recovery-back]').addEventListener('click',()=>{state.authMode='member';renderAuthForm();});
+  api('/auth/recovery',{method:'POST',body:JSON.stringify({action:'status'})}).then(result=>{
+    if (state.accountRecovery!==recovery) return;
+    recovery.available=result.available===true;
+    $('#authSubmit').disabled=!recovery.available;
+    $('#authMessage').textContent=t(recovery.available ? '인증번호는 10분 동안 유효합니다.' : '복구 메일 발송 준비 중입니다. 센터 관리자에게 문의해 주세요.');
+  }).catch(error=>{if(state.accountRecovery===recovery) $('#authMessage').textContent=error.message;});
+}
+
+async function submitAccountRecovery(form) {
+  const recovery=state.accountRecovery;
+  if (!recovery?.available || recovery.busy) return;
+  const button=$('#authSubmit');
+  const message=$('#authMessage');
+  const current=()=>state.accountRecovery===recovery;
+  recovery.busy=true;
+  button.disabled=true;
+  try {
+    const verifying=Boolean(recovery.challengeId);
+    const body=verifying
+      ? {action:'verify',purpose:recovery.purpose,email:recovery.email,challenge_id:recovery.challengeId,code:String(form.get('code') || '').trim(),...(recovery.purpose==='reset_password' ? {password:form.get('password'),password_confirm:form.get('password_confirm')} : {})}
+      : {action:'request',purpose:recovery.purpose,email:String(form.get('email') || '').trim(),username:String(form.get('username') || '').trim()};
+    const result=await api('/auth/recovery',{method:'POST',body:JSON.stringify(body)});
+    if (!current()) return;
+    if (verifying) {
+      message.textContent=Array.isArray(result.usernames) ? t('가입된 아이디: {usernames}',{usernames:result.usernames.join(', ')}) : t(result.message);
+      recovery.available=false;
+      $('#loginForm').querySelector('[data-recovery-verification]').replaceChildren();
+      button.hidden=true;
+      return;
+    }
+    recovery.challengeId=result.challenge_id;
+    recovery.email=body.email;
+    $('#loginForm').querySelectorAll('[name="username"],[name="email"]').forEach(input=>{input.readOnly=true;});
+    $('#loginForm').querySelector('[data-recovery-verification]').innerHTML=`<label>${t('이메일 인증번호')}<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required /></label>
+      ${recovery.purpose==='reset_password' ? `<label>${t('새 비밀번호')}<input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password" required /></label><label>${t('새 비밀번호 확인')}<input name="password_confirm" type="password" minlength="8" maxlength="256" autocomplete="new-password" required /></label><p>${t('특수문자를 포함해 8자 이상 입력하세요.')}</p>` : ''}
+      <button type="button" class="link-button" data-recovery-restart>${t('인증번호 다시 요청')}</button>`;
+    $('#loginForm').querySelector('[data-recovery-restart]').addEventListener('click',()=>{if(!recovery.busy) renderAuthForm();});
+    button.textContent=t(recovery.purpose==='reset_password' ? '비밀번호 변경' : '아이디 확인');
+    message.textContent=t(result.message);
+    $('#loginForm').querySelector('[name="code"]').focus();
+  } catch(error) {
+    if (current()) message.textContent=error.message;
+  } finally {
+    recovery.busy=false;
+    if (current()) button.disabled=!recovery.available;
+  }
 }
 
 function renderField(field) {
@@ -420,10 +500,15 @@ function normalizeActiveView() {
 }
 
 function renderView() {
+  if (state.activeView !== "jumpRope") window.JumpRope?.dispose();
   const titleMap = {
+    jumpRope: "줄넘기",
     platformOps: t("중앙 관제"),
+    ownerScreens: "관장 화면",
+    memberScreens: "회원 화면",
     dashboard: "대시보드",
     center: "센터 정보",
+    levelCombos: "레벨별 콤보",
     members: t("회원 관리"),
     staff: "직원",
     accounts: "계정 권한",
@@ -438,9 +523,13 @@ function renderView() {
     settings: t("설정"),
   };
   $("#viewTitle").textContent = t(titleMap[state.activeView] || "대시보드");
+  if (state.activeView === "jumpRope") window.JumpRope?.mount($("#jumpRopeHud"));
   if (state.activeView === "platformOps") renderPlatformOperations();
+  if (state.activeView === "ownerScreens") renderPlatformScreens('CENTER_OWNER');
+  if (state.activeView === "memberScreens") renderPlatformScreens('MEMBER');
   if (state.activeView === "dashboard") renderOperationalView("dashboard");
   if (state.activeView === "center") renderCenterInfo();
+  if (state.activeView === "levelCombos") renderLevelCombos();
   if (state.activeView === "members") renderOperationalView("members");
   if (state.activeView === "staff") renderStaff();
   if (state.activeView === "accounts") renderAccounts();

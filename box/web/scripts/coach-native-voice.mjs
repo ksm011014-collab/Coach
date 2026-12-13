@@ -45,17 +45,24 @@ export async function createNativeVoice(bridge, settings) {
               if (Context) {
                 audioContext = new Context();
                 const analyser = audioContext.createAnalyser();
-                analyser.fftSize = 256;
+                analyser.fftSize = 1024;
                 audioContext.createMediaElementSource(player).connect(analyser);
                 analyser.connect(audioContext.destination);
                 await audioContext.resume();
                 if (signal.aborted || current !== generation) return;
                 const samples = new Uint8Array(analyser.fftSize);
-                const measure = () => {
+                let envelope = 0;
+                let previousTime = null;
+                const measure = timestamp => {
                   if (signal.aborted || current !== generation) return;
                   analyser.getByteTimeDomainData(samples);
                   const energy = samples.reduce((sum, sample) => sum + ((sample - 128) / 128) ** 2, 0) / samples.length;
-                  onLevel(Math.min(1, Math.sqrt(energy) * 4));
+                  const decibels = 20 * Math.log10(Math.max(Math.sqrt(energy), 0.000001));
+                  const target = Math.max(0, Math.min(1, (decibels + 48) / 36));
+                  const elapsed = previousTime === null ? 16 : Math.max(0, Math.min(100, timestamp - previousTime));
+                  previousTime = timestamp;
+                  envelope += (target - envelope) * (1 - Math.exp(-elapsed / (target > envelope ? 25 : 90)));
+                  onLevel(envelope < 0.005 ? 0 : envelope);
                   levelFrame = requestAnimationFrame(measure);
                 };
                 levelFrame = requestAnimationFrame(measure);
@@ -81,6 +88,83 @@ export async function createNativeVoice(bridge, settings) {
           }
         }
       } finally { signal.removeEventListener('abort', abort); if (current === generation) stop(); }
+    },
+  };
+}
+
+export function createBrowserVoice(settings, runtime = globalThis) {
+  const synthesis = runtime.speechSynthesis;
+  const Utterance = runtime.SpeechSynthesisUtterance;
+  if (!synthesis || typeof synthesis.speak !== 'function' || typeof Utterance !== 'function') return null;
+  let active = null;
+  const stop = () => {
+    const previous = active;
+    active = null;
+    if (previous) {
+      previous.finish?.();
+      synthesis.cancel();
+    }
+  };
+  return {
+    requiresUserActivation: true,
+    stop,
+    async speak({text, language, signal, onStart, onLevel = () => {}}) {
+      stop();
+      if (signal.aborted || !settings.enabled) return;
+      const current = {};
+      active = current;
+      const abort = () => { if (active === current) stop(); };
+      signal.addEventListener('abort', abort, {once:true});
+      try {
+        const voices = synthesis.getVoices();
+        const matching = voices.filter(voice => voice.lang.toLowerCase().replace('_', '-').split('-')[0] === language);
+        const selected = matching.find(voice => voice.localService) || matching[0];
+        if (voices.length && !selected) throw new Error('speech_voice_missing');
+        const sentences = text.match(/[^.!?。！？\n]+[.!?。！？]*/g) || [text];
+        for (const sentence of sentences) {
+          for (let offset = 0; offset < sentence.length; offset += 240) {
+            if (active !== current || signal.aborted) return;
+            const utterance = new Utterance(sentence.slice(offset, offset + 240));
+            current.utterance = utterance;
+            utterance.lang = language === 'en' ? 'en-US' : 'ko-KR';
+            if (selected) utterance.voice = selected;
+            utterance.volume = settings.volume;
+            utterance.rate = settings.rate;
+            await new Promise((resolve, reject) => {
+              let pulseTimer = null;
+              let finished = false;
+              const clearPulse = () => { clearTimeout(pulseTimer); onLevel(0); };
+              const pulse = () => {
+                if (finished || active !== current || signal.aborted) return;
+                clearTimeout(pulseTimer);
+                onLevel(settings.volume > 0 ? 0.55 : 0);
+                pulseTimer = setTimeout(() => {
+                  if (!finished && active === current && !signal.aborted) onLevel(0);
+                }, 110);
+              };
+              const finish = error => {
+                if (finished) return;
+                finished = true;
+                clearPulse();
+                utterance.onstart = utterance.onend = utterance.onerror = utterance.onboundary = utterance.onpause = utterance.onresume = null;
+                current.finish = null;
+                if (error) reject(error); else resolve();
+              };
+              current.finish = () => finish();
+              utterance.onstart = () => { if (!finished && active === current && !signal.aborted) { onStart(); pulse(); } };
+              utterance.onboundary = pulse;
+              utterance.onpause = () => { if (!finished && active === current) clearPulse(); };
+              utterance.onresume = pulse;
+              utterance.onend = () => finish();
+              utterance.onerror = event => finish(new Error(event.error === 'not-allowed' ? 'speech_playback_denied' : ['voice-unavailable', 'language-unavailable'].includes(event.error) ? 'speech_voice_missing' : 'speech_playback_failed'));
+              try { synthesis.resume(); synthesis.speak(utterance); } catch (error) { finish(error); }
+            });
+          }
+        }
+      } finally {
+        signal.removeEventListener('abort', abort);
+        if (active === current) stop();
+      }
     },
   };
 }

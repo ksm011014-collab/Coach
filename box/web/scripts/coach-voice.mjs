@@ -58,7 +58,7 @@ export class CoachVoice {
       return true;
     } catch (error) {
       if (current()) {
-        const reason=active.controller.signal.aborted || error.message==='speech_timeout'?'timeout':error.name==='NotAllowedError'?'denied':['speech_model_missing','speech_no_voice','speech_busy','speech_voice_missing'].includes(error.message)?error.message:'error';
+        const reason=active.controller.signal.aborted || error.message==='speech_timeout'?'timeout':error.name==='NotAllowedError'?(kind==='speak'?'speech_playback_denied':'denied'):['speech_model_missing','speech_no_voice','speech_busy','speech_voice_missing','speech_playback_denied'].includes(error.message)?error.message:'error';
         this.stop();
         this.onState(reason);
       }

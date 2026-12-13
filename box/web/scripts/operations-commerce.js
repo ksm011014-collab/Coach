@@ -7,8 +7,8 @@
   const productOptions = data => data.products.map(row => [row.id, row.name]);
   function name(data, collection, id) { return data[collection].find(row => row.id === id)?.name || t("확인 불가"); }
   function memberCell(data, id) { return U.button("member", name(data, "members", id), id, "op-link"); }
-  function filters(view, extra = "", searchLabel = t("회원 이름·연락처 검색"), actions = "") {
-    return `<form class="op-toolbar" data-filter>${U.field("search", searchLabel, view.search, { required: false })}${extra}<button type="submit">${t("조회")}</button>${U.button("clear-filter", t("초기화"))}${actions ? `<span class="op-toolbar-end">${actions}</span>` : ""}</form>`;
+  function filters(view, extra = "", searchLabel = t("회원 이름·연락처 검색"), actions = "", showReset = true) {
+    return `<form class="op-toolbar" data-filter>${U.field("search", searchLabel, view.search, { required: false })}${extra}<button type="submit">${t("조회")}</button>${actions}${showReset ? U.button("clear-filter", t("초기화")) : ""}</form>`;
   }
   function filtered(data, rows, view, toText) {
     return U.filterRows(rows, { search: view.search, page: view.page, text: toText || (row => `${name(data, "members", row.member_id)} ${data.members.find(member => member.id === row.member_id)?.phone || ""}`), compare: (a, b) => String(b.created_at || b.id).localeCompare(String(a.created_at || a.id)) });
@@ -42,7 +42,7 @@
     const result = filtered(data, rows, view);
     const expected = rows.filter(row => row.status === "UNPAID").reduce((sum, row) => sum + row.amount, 0);
     const collected = rows.filter(row => ["PAID", "PARTIAL_REFUND", "REFUNDED"].includes(row.status)).reduce((sum, row) => sum + row.amount - row.adjustments.reduce((total, item) => total + item.amount, 0), 0);
-    return `<div class="op-page-head">${canManageMoney ? U.button("payment-new", t("수납 등록"), "", "op-primary") : ""}</div>${filters(view, `${U.field("from", t("수납 시작일"), view.from, { type: "date", required: false })}${U.field("to", t("수납 종료일"), view.to, { type: "date", required: false })}${U.field("status", t("결제 상태"), view.status, { required: false, options: [["", t("전체")], ...options(["PAID", "UNPAID", "CANCELLED", "PARTIAL_REFUND", "REFUNDED"])] })}`)}
+    return `${filters(view, `${U.field("from", t("수납 시작일"), view.from, { type: "date", required: false })}${U.field("to", t("수납 종료일"), view.to, { type: "date", required: false })}${U.field("status", t("결제 상태"), view.status, { required: false, options: [["", t("전체")], ...options(["PAID", "UNPAID", "CANCELLED", "PARTIAL_REFUND", "REFUNDED"])] })}`, t("회원 이름·연락처 검색"), canManageMoney ? U.button("payment-new", t("수납 등록"), "", "op-primary") : "", false)}
       <div class="op-toolbar"><span>${t("선택 범위 수납 잔액")} <strong>${U.money(collected)}</strong></span><span>${t("미납 예정액")} <strong>${U.money(expected)}</strong></span></div>
       ${U.table([t("회원"), t("상품"), t("금액"), t("결제 수단"), t("수납일"), t("상태"), t("상세")], result.rows.map(row => [memberCell(data, row.member_id), e(name(data, "products", row.product_id)), U.money(row.amount), e(U.label(row.method)), e(row.paid_on || t("미수납")), U.badge(row.status), U.button("payment-detail", t("내역 보기"), row.id)]), view.search ? t("검색 결과가 없습니다.") : t("조건에 맞는 수납 내역이 없습니다."))}${U.pagination(result)}`;
   }

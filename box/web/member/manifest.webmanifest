@@ -1,0 +1,15 @@
+{
+  "id": "/member/",
+  "name": "JDC Members 회원 앱",
+  "short_name": "JDC Members",
+  "start_url": "/member/",
+  "scope": "/member/",
+  "display": "standalone",
+  "background_color": "#09121a",
+  "theme_color": "#09121a",
+  "lang": "ko-KR",
+  "icons": [
+    { "src": "/icons/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/app-icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

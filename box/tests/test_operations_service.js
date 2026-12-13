@@ -2,6 +2,106 @@ const assert = require("node:assert/strict");
 require("../web/scripts/operations-service.js");
 
 (async () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const listeners = {};
+  const host = {innerHTML:'', isConnected:true, addEventListener:(name, handler)=>{listeners[name]=handler;}, querySelectorAll:()=>[], querySelector:()=>null};
+  const recordBody = {innerHTML:'',querySelectorAll:()=>[]};
+  const recordDialog = {open:false,setAttribute(){},querySelector:selector=>selector==='[data-record-body]' ? recordBody : {},querySelectorAll:()=>[],addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},remove(){}};
+  let confirmation;
+  let failOnce = true;
+  const deleted = [];
+  const data = {referenceDate:'2026-10-26',members:[{id:'self',name:'Member',phone:''},{id:'other',name:'Other',phone:''}],products:[],payments:[],passes:[],attendance:[],notes:[],workouts:[
+    ...Array.from({length:12},(_,index)=>({id:`round-${index}`,member_id:'self',started_at:'2026-10-25T01:00:00Z',ended_at:'2026-10-25T01:01:00Z'})),
+    {id:'active',member_id:'self',started_at:'2026-10-25T01:00:00Z',ended_at:null},
+    {id:'other-round',member_id:'other',started_at:'2026-10-25T01:00:00Z',ended_at:'2026-10-25T01:01:00Z'},
+  ]};
+  const context = vm.createContext({Date,URLSearchParams,console,setInterval:()=>1,clearInterval:()=>{},
+    document:{querySelector:()=>null,hidden:false,createElement:()=>recordDialog,body:{append(){}}},addEventListener:()=>{},removeEventListener:()=>{},
+    t:(text,values={})=>text.replace(/\{(\w+)\}/g,(match,key)=>values[key]??match),
+  });
+  context.window = context;
+  for (const name of ['operations-ui','operations-commerce','operations-views','operations-shell','jump-rope-stats']) vm.runInContext(fs.readFileSync(require.resolve(`../web/scripts/${name}.js`),'utf8'),context);
+  const pace = new context.JumpRopeStats.PaceSeries();
+  pace.update(0.2,1);
+  pace.update(0.7,2);
+  assert.equal(pace.update(1,2)[0].pace,120);
+  assert.equal(pace.update(2,2)[1].pace,0,'Idle seconds must appear as zero pace');
+  assert.equal(pace.update(2,2).length,2,'Paused time must not create samples');
+  pace.update(2.5,3);
+  assert.equal(pace.update(3,3)[2].pace,60);
+  assert.equal(pace.update(70,3).length,60);
+  const chart = context.JumpRopeStats.history([{started_at:'2026-11-27T01:00:00Z',duration_ms:60000,jump_count:120},{started_at:'2026-11-27T02:00:00Z',duration_ms:120000,jump_count:120}],'pace');
+  assert.match(chart,/80.0회\/분/,'Daily pace is weighted by duration');
+  context.OperationsUI = {...context.OperationsUI,modal:options=>{confirmation=options;return {addEventListener:()=>{}};}};
+  const mounted = context.mountOperations({host,user:{id:'self',role:'MEMBER'},initialView:'workouts',adapter:{snapshot:async()=>data,deleteWorkout:async({id})=>{
+    if(id==='round-2' && failOnce) {failOnce=false;throw new Error('temporary failure');}
+    assert.ok(!deleted.includes(id),'Successful deletions must not repeat');
+    deleted.push(id);
+  }}});
+  await mounted.refresh();
+  assert.match(host.innerHTML,/줄넘기 기록 보기/);
+  assert.match(host.innerHTML,/복싱 기록 보기/);
+  assert.doesNotMatch(host.innerHTML,/data-workout-page|other-round/);
+  const click = (action,id) => listeners.click({target:{closest:()=>({dataset:{action,id},disabled:false})}});
+  await click('boxing-records','self');
+  assert.equal(recordDialog.open,true);
+  assert.match(recordBody.innerHTML,/data-workout-page/);
+  assert.match(recordBody.innerHTML,/<th scope="col"><label class="op-workout-select-heading"><input[^>]+data-workout-page[^>]*>선택<\/label><\/th>/);
+  assert.match(recordBody.innerHTML,/class="op-workout-selection-actions"/);
+  assert.doesNotMatch(host.innerHTML,/현재 페이지 선택|선택 0건|전체 삭제는 조회 조건/);
+  assert.doesNotMatch(host.innerHTML,/other-round/);
+  assert.match(recordBody.innerHTML,/총 13건/);
+  await listeners.change({target:{matches:selector=>selector==='[data-workout-select], [data-workout-page]',dataset:{workoutSelect:'round-0'},checked:true}});
+  await click('workout-delete-selected');
+  assert.equal(deleted.length,0,'Confirmation must precede deletion');
+  assert.match(confirmation.content,/기록 1건/);
+  await confirmation.save({},'selected');
+  assert.deepEqual(deleted,['round-0']);
+  await click('workout-select-all');
+  await click('workout-delete-selected');
+  assert.match(confirmation.content,/기록 11건/);
+  assert.doesNotMatch(confirmation.content,/전체 삭제는 조회 조건/);
+  await click('workout-delete-all');
+  assert.match(confirmation.content,/기록 11건/);
+  await assert.rejects(confirmation.save({},'all'),/1건 삭제 완료, 10건 남음/);
+  await confirmation.save({},'all');
+  assert.equal(deleted.length,12,'All matching completed pages must be deleted');
+  assert.ok(!deleted.includes('active') && !deleted.includes('other-round'));
+  console.log('Workout bulk deletion: confirmation, selection, all pages, own scope, active exclusion and partial retry passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+(async () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const calls = [];
+  const context = vm.createContext({
+    URLSearchParams, Date,
+    state: {user:{id:"admin",role:"PLATFORM_ADMIN"},selectedPlatformCenterId:"center-b",platformCenters:[],accounts:[],localRecordings:{},sessions:[]},
+    api: async (path,options) => {
+      calls.push({path,body:options?.body ? JSON.parse(options.body) : null});
+      if (options) return {result:{id:"saved"}};
+      if (path === "/members") return {members:[{id:"profile-b",user_id:"member-b",gym_id:"center-b"}]};
+      if (path === "/sessions") return {sessions:[{id:"workout-b",user_id:"member-b",gym_id:"center-b"}]};
+      return {members:[{id:"member-b",version:4}],workouts:[{id:"workout-b",member_id:"member-b"}],products:[],passes:[],attendance:[],payments:[],notes:[]};
+    },
+    deleteRecording:async()=>{},
+  });
+  vm.runInContext(fs.readFileSync(require.resolve("../web/scripts/operations-live.js"),"utf8"),context);
+  const adapter = context.createLiveOperations("center-b");
+  await adapter.snapshot();
+  await adapter.saveMember({id:"member-b",training_level:"5"},"save-level");
+  assert.equal(calls.at(-1).body.center_id,"center-b");
+  assert.equal(calls.at(-1).body.input.training_level,5);
+  assert.equal(calls.at(-1).body.input.version,4);
+  await adapter.deleteWorkout({id:"workout-b"});
+  assert.equal(calls.at(-1).path,"/sessions/workout-b");
+  context.state.user={id:"different",role:"PLATFORM_ADMIN"};
+  await assert.rejects(adapter.saveProduct({name:"blocked"},"stale"),/로그인 상태/);
+  console.log("Platform operations adapter: scoped writes, versions, session deletion and stale actor passed");
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+(async () => {
   const values = new Map([["boxing_auth", "untouched-auth"], ["boxing_staff", "untouched-staff"], ["boxing_settings", "untouched-settings"]]);
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
   const untouched = new Map(values);

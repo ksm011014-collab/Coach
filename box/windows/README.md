@@ -1,5 +1,15 @@
 # BoxingCoach Windows Desktop
 
+## 베타 배포 — 2026-11-28
+
+`release/BoxingCoach-0.5.0.3-beta.zip`은 최신 복싱·줄넘기 화면을 포함한 Windows 10/11 x64 포터블 배포본이다. ZIP 전체를 압축 해제하고 `BoxingCoach.Desktop.exe`를 실행하면 내장 로컬 서버가 자동 시작된다. `create-shortcut.vbs`를 한 번 실행하면 해당 PC의 바탕화면에 JDC 바로가기를 만든다. 폴더를 이동한 경우 바로가기를 다시 만든다.
+
+Python과 .NET 런타임은 포함되어 있다. WebView2 Runtime과 중앙 계정 사용을 위한 인터넷 연결은 필요하다. 기존 중앙 서비스의 공개 연결 설정을 사용하며 개인 계정·DB·녹화 파일은 패키징하지 않는다. 녹화는 각 PC에 저장된다. 공인 서명 설치본이나 자동 업데이트 배포는 아니며, 중앙 서비스는 PC의 로컬 서버와 별도로 계속 운영되어야 한다.
+
+바로가기 생성 스크립트와 한국어 사용 안내는 `export-connected-release.ps1`에서 배포 폴더에 포함한다. 앱 종료 시 함께 시작한 워커를 정리하는 기존 WPF 동작을 유지한다.
+
+0.5.0.3은 빌드 Python의 SSL 모듈이 참조하는 `codex-rejected-cas.pem`을 워커에 함께 포함한다. 이 파일이 누락된 0.5.0.1은 중앙 로그인 시 HTTP 500이 발생하므로 배포하지 않는다. 인증서 검증을 비활성화하지 않는다. 예기치 않은 API 오류는 개인정보 없이 예외 종류와 코드 위치만 워커 표준 오류에 기록한다.
+
 ## 현재 연결 배포본과 작업 기준 — 2026-09-25
 
 `release/BoxingCoach-0.3.0.0-stable/BoxingCoach.Desktop.exe`를 실행한다(경로는 `box/` 기준). 같은 이름의 ZIP은 폴더 전체를 압축한 것이다. .NET 런타임·워커·웹 화면을 포함하므로 EXE만 분리하지 않는다. WebView2 Runtime과 인터넷 연결이 필요하다. 기존 Supabase 프로젝트의 중앙 계정으로 로그인하며 DB와 챗봇이 연결된다. API 비밀키는 서버에만 있고 패키지에는 공개 클라이언트 설정만 있다.
@@ -124,7 +134,7 @@ artifacts/
 
 ## 비용 발생 지점
 
-아이콘 원본은 `../web/icons/app-icon.svg`다. 수정 후 프로젝트 루트에서 `node tools/generate_app_icon.cjs`를 실행하면 Windows용 `Assets/JDC.png`와 16~256px ICO가 생성된다(Playwright와 Chrome 필요). 이 명령은 실행파일을 만들지 않는다. 다음 명시적 배포 생성 시 실행파일·창·패키지에 아이콘을 포함하며 표시 이름과 새 바로가기는 JDC다. 내부 실행파일/패키지 식별자와 데이터 경로는 호환성을 위해 유지한다.
+회사 마크 원본은 `../web/icons/company-mark.png`다. 수정 후 프로젝트 루트에서 `node tools/generate_app_icon.cjs`를 실행하면 웹 SVG·PNG 아이콘, 마스커블 아이콘, Android drawable 및 Windows용 `Assets/JDC.png`와 16~256px ICO가 생성된다(Playwright와 Chrome 필요). 원본 비율과 검은 배경을 유지하며 마스커블 아이콘은 안전 여백을 둔다. 이 명령은 실행파일을 만들지 않는다. 다음 명시적 배포 생성 시 실행파일·창·패키지에 아이콘을 포함하며 표시 이름과 새 바로가기는 JDC다. 내부 실행파일/패키지 식별자와 데이터 경로는 호환성을 위해 유지한다.
 
 JDC 배포본과 인수 상태는 `../docs/JDC_PROGRESS.md`를 따른다. 무료 Windows 설치 음성 TTS와 로컬 whisper.cpp 한국어/영어 STT를 포함하며 텍스트 챗봇 사용량은 별도다. 필요한 TTS 언어는 Windows 언어/음성 설정에서 설치한다. STT 엔진·모델·라이선스는 `worker/speech`에 포함된다.
 

@@ -8,9 +8,11 @@
     <title>JDC</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/app-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/app-icon-180.png" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/styles/operations.css">
     <link rel="stylesheet" href="/styles/round-coach.css">
+    <link rel="stylesheet" href="/styles/layout.css">
   </head>
   <body>
     <div id="app" class="shell auth-shell">
@@ -20,7 +22,6 @@
             <span class="brand-mark"></span>
             <div class="brand-copy">
               <strong>JDC</strong>
-              <small>Boxing &amp; English Coach</small>
             </div>
           </div>
           <button id="sidebarToggle" class="icon-button" title="사이드바 접기">☰</button>
@@ -34,29 +35,12 @@
 
       <main class="stage">
         <section id="loginPanel" class="login-panel">
-          <div class="intro">
-            <div class="hero-orbit" aria-hidden="true">
-              <span></span>
-              <span></span>
-              <span></span>
-            </div>
-            <p class="eyebrow hero-brand">선랑 제이디씨</p>
-            <h1 class="hero-title"><span data-i18n="센터와 회원의 운동 기록 관리">센터와 회원의 운동 기록 관리</span><span data-i18n="에듀·스포츠 B2B SaaS">에듀·스포츠 B2B SaaS</span></h1>
-            <div class="hero-status" aria-hidden="true">
-              <span>CAMERA</span>
-              <span>SESSION</span>
-              <span>RECORDING</span>
-            </div>
-          </div>
-
           <div class="auth-card">
             <div class="auth-logo">
-              <span class="auth-logo-mark"></span>
-              <div>
-                <strong>JDC</strong>
-                <small>Boxing &amp; English Coach</small>
-              </div>
+              <img src="/icons/company-mark.png" alt="SUNRANG JDC 회사 마크" width="80" height="80" />
+              <h1>SUNRANG JDC</h1>
             </div>
+            <div class="auth-fields">
             <div class="auth-tabs">
               <button class="auth-tab active" data-auth-mode="owner" data-i18n="관리자">관리자</button>
               <button class="auth-tab" data-auth-mode="member" data-i18n="회원">회원</button>
@@ -68,6 +52,7 @@
               <button id="authSubmit">로그인</button>
               <p id="authMessage" class="form-message"></p>
             </form>
+            </div>
           </div>
         </section>
 
@@ -87,18 +72,20 @@
             <p id="sessionMessage" role="status">분석 엔진 준비 중 · 카메라와 운동 기록을 사용할 수 있습니다.</p>
           </article>
 
-          <article class="overlay session-card">
-            <span data-i18n="운동 기록">운동 기록</span>
-            <strong id="sessionState">대기 중</strong>
-            <small id="sessionTimer">00:00</small>
+          <article class="overlay session-control-panel">
+            <div class="session-control-summary"><strong id="sessionState">대기 중</strong><small id="sessionTimer">00:00</small></div>
             <div class="session-actions">
               <button id="startSessionHud" data-i18n="시작">시작</button>
-              <button id="stopSessionHud" class="danger" disabled data-i18n="종료">종료</button>
+              <button id="pauseSessionHud" type="button" disabled>일시정지</button>
+              <button id="stopSessionHud" class="danger" disabled>종료 및 저장</button>
+              <button id="boxingRecordingToggle" type="button" aria-pressed="true">녹화 ON</button>
             </div>
           </article>
           <article class="overlay motion-score-card" data-i18n-aria-label="라운드 누적 점수" aria-label="라운드 누적 점수"><span data-i18n="라운드 점수">라운드 점수</span><strong id="motionScore">0</strong><small data-i18n="시험 판정">시험 판정</small></article>
           <p id="motionFeedback" class="overlay motion-feedback" role="status"></p>
         </section>
+
+        <section id="jumpRopeHud" class="hud hidden" aria-label="줄넘기 세션"></section>
 
         <section id="workspace" class="workspace hidden">
           <div class="workspace-content">
@@ -140,6 +127,8 @@
     <script src="/scripts/center.js"></script>
     <script src="/scripts/session.js"></script>
     <script src="/scripts/motion-session.js"></script>
+    <script src="/scripts/jump-rope.js"></script>
+    <script src="/scripts/jump-rope-stats.js"></script>
     <script src="/scripts/coach-api.js"></script>
     <script src="/scripts/round-coach.js"></script>
     <script src="/app.js"></script>

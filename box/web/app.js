@@ -29,6 +29,8 @@ const state = {
   selectedMemberId: "",
   activeSessionId: "",
   activeSessionStartedAt: 0,
+  sessionPausedAt: null,
+  sessionPausedSeconds: 0,
   sessionTimer: null,
   roundTimer: null,
   recorder: null,
@@ -57,7 +59,9 @@ $("#loginForm").addEventListener("submit", async (event) => {
   const form = new FormData(event.currentTarget);
   $("#authMessage").textContent = "";
   try {
-    if (state.authMode === "signup") {
+    if (["find_id", "reset_password"].includes(state.authMode)) {
+      await submitAccountRecovery(form);
+    } else if (state.authMode === "signup") {
       await signup(form);
     } else {
       await login(form.get("username"), form.get("password"));
@@ -76,6 +80,8 @@ $("#sidebarToggle").addEventListener("click", () => {
 });
 
 $("#startSessionHud").addEventListener("click", startSession);
+$("#boxingRecordingToggle").addEventListener("click", toggleBoxingRecording);
+$("#pauseSessionHud").addEventListener("click", toggleSessionPause);
 
 $("#stopSessionHud").addEventListener("click", async () => {
   try {
@@ -98,6 +104,7 @@ async function initializeApplication() {
     const response = await platformApiFetch("/system/health");
     const capabilities = await response.json();
     state.motionReportVersions = Array.isArray(capabilities.capabilities?.motion_reports?.versions) ? capabilities.capabilities.motion_reports.versions : [];
+    state.localSpeechAvailable = response.ok && capabilities.capabilities?.speech_transcription?.route_available === true;
     if (typeof capabilities.public_center_signup === "boolean") {
       state.publicCenterSignup = capabilities.public_center_signup;
     }

@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\JDC.ico" />
+    <Resource Include="Assets\JDC.png" />
     <InternalsVisibleTo Include="BoxingCoach.Desktop.SmokeTests" />
   </ItemGroup>
 </Project>

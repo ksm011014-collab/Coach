@@ -6,6 +6,8 @@ class Recorder extends EventTarget {
   static isTypeSupported() { return true; }
   constructor(stream, options) { super(); this.state = "inactive"; this.mimeType = options.mimeType; }
   start() { this.state = "recording"; }
+  pause() { this.state = 'paused'; }
+  resume() { this.state = 'recording'; }
   chunk(value) { const event = new Event("dataavailable"); event.data = new Blob([value]); this.dispatchEvent(event); }
   stop() { this.state = "inactive"; this.chunk("final"); this.dispatchEvent(new Event("stop")); }
   interrupt() { this.state = "inactive"; this.dispatchEvent(new Event("stop")); }
@@ -33,6 +35,27 @@ class Recorder extends EventTarget {
   assert.equal(await recording.blob.text(), "normalfinal");
   assert.equal(recording.interrupted, false);
   assert.equal(saved.length, 2);
+  context.startRecording({video:{},stream:{},composite:false});
+  context.state.recorder.chunk('optional-video');
+  context.state.recorder.pause();
+  context.state.recorder.resume();
+  const inMemory = await context.stopRecording(null,{persist:false});
+  assert.match(await inMemory.blob.text(),/optional-video/);
+  assert.equal(saved.length,2,'Jump video must wait for the server record ID before persistence');
+  state.activeSessionId = 'toggle-session';
+  context.updateSessionControls = () => {};
+  context.toggleBoxingRecording();
+  assert.equal(state.recorder,null,'OFF must not create a recorder');
+  context.toggleBoxingRecording();
+  assert.equal(state.recorder.state,'recording');
+  const sameRecorder = state.recorder;
+  context.toggleBoxingRecording();
+  assert.equal(sameRecorder.state,'paused');
+  context.toggleBoxingRecording();
+  assert.equal(state.recorder,sameRecorder,'ON resumes the same file instead of overwriting prior footage');
+  assert.equal(sameRecorder.state,'recording');
+  await context.stopRecording(null,{persist:false});
+  state.activeSessionId = '';
   assert.equal(await context.stopRecording("synthetic-normal"), null);
   context.startRecording();
   context.state.recorder.interrupt();

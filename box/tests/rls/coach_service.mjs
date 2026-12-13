@@ -11,7 +11,8 @@ export async function verifyCoachService(db, asUser, id) {
   }
   const prepare='select coach_prepare($1,$2,$3,$4) as result';
   const args=[id(810),id(801),'test-model','a'.repeat(64)];
-  for (const actor of [10,14,15,16]) await assert.rejects(asUser(id(actor),prepare,args),{code:'42501'});
+  for (const actor of [14,15,16]) await assert.rejects(asUser(id(actor),prepare,args),{code:'42501'});
+  assert.equal((await asUser(id(10),prepare,[id(819),id(802),'test-model','a'.repeat(64)])).rows[0].result.actor_id,id(10));
   await assert.rejects(asUser(id(13),prepare,[id(810),id(801),'unapproved','a'.repeat(64)]),{code:'42501'});
   const first=(await asUser(id(13),prepare,args,true)).rows[0].result;
   assert.equal(first.duplicate,false);
@@ -32,12 +33,12 @@ export async function verifyCoachService(db, asUser, id) {
   await db.query(saveTranscript,transcriptArgs);
   await db.query(saveTranscript,transcriptArgs);
   await db.exec('reset role');
-  for (const actor of [11,12,13]) {
+  for (const actor of [10,11,12,13]) {
     const transcript=(await asUser(id(actor),'select coach_transcript($1) as result',[id(801)])).rows[0].result;
     assert.equal(transcript.turns.length,1);
     assert.equal(transcript.turns[0].question,'How was my round?');
   }
-  for (const actor of [10,14,15,16]) {
+  for (const actor of [14,15,16]) {
     await assert.rejects(asUser(id(actor),'select coach_transcript($1)',[id(801)]),{code:'42501'});
     assert.equal((await asUser(id(actor),'select * from coach_transcripts')).rows.length,0);
   }

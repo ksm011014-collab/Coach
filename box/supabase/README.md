@@ -4,7 +4,7 @@ BoxingCoach keeps camera capture and recordings on the customer device. The prev
 
 ## Security model
 
-- `PLATFORM_ADMIN` can manage accounts, centers, subscriptions, and feature rollout, and can read operational data without direct training-record mutation by default.
+- `PLATFORM_ADMIN` can manage accounts, centers, subscriptions, operational records and member training sessions across centers. Member ownership and validated report fields remain immutable.
 - `CENTER_OWNER` can manage `COACH` and `MEMBER` accounts in the same center.
 - `COACH` can access member profiles and training sessions in the same center.
 - `MEMBER` can access only their own profile, calibration, and sessions.
@@ -12,7 +12,31 @@ BoxingCoach keeps camera capture and recordings on the customer device. The prev
 - Account access changes increment `token_version` and append an immutable audit record.
 - The service role key is used only inside `admin-create-user`; it must never be copied into the desktop package or `.env` file.
 
+## Member levels and combos
+
+Member management uses the existing `training_level` field (1–5). Center owners can add and edit named movement sequences in the separate **Combos by level** screen. Each center can store multiple combos per level. This configuration does not change motion recognition or automatically schedule combos during a session.
+
+Apply `migrations/202610170001_level_combos.sql` in staging first, then deploy the shared web sources after production migration approval. The migration extends the existing `operations_snapshot` and `operations_mutate` RPCs, so the existing Windows worker/API transport remains compatible. Older web clients ignore the additional snapshot field; newer clients show an unavailable message until the migration is applied. SQLite databases are unchanged.
+
+`training_combos` uses center-scoped RLS. Owners write through the guarded RPC; coaches can read their center's combos, and members cannot read or change them. Direct client writes are revoked. Updates check the current version and record an audit entry; retries with the same request ID and input return the original result. Run `node test_policies.mjs` from `tests/rls/` for the in-memory PostgreSQL regression suite. Staging checks must additionally verify actual PostgREST calls and concurrent saves before production rollout.
+
+## Platform owner/member screens
+
+The platform sidebar includes **Owner screens** and **Member screens**. Select a real center, then a member for member screens. Platform administrators can start and finish member sessions, edit levels and combos, register members, manage passes, attendance and payments, and delete members or workouts. Changes retain the real administrator identity in audit records. Member deletion preserves financial history and suspends the account.
+
+Apply migrations through `202610220001_platform_management.sql` in order. Platform operations require an explicit center through `platform_operations_mutate` or `platform_registration_prepare`; these guarded RPCs preserve version checks, request deduplication, target-center checks and auditing. A transaction-local center applies only to verified platform actors and is restored after each call. Normal owner, coach and member scope is unchanged. Session RLS and guarded motion/chat RPCs allow active platform administrators to work across centers. Deploy the updated `register-member` and `coach-chat` functions and restart the updated `backend/central_gateway.py` process. Bundled desktop workers need an explicitly requested release update if they serve this API locally. Existing SQLite data is unchanged.
+
 ## Project setup
+
+### Account recovery
+
+The login screen offers username lookup and password reset through the registered contact email. Apply `202610230001_account_recovery.sql`, deploy `account-recovery` with JWT verification disabled (the endpoint must work before login), and restart the central gateway. This does not change synthetic login emails or existing credentials.
+
+Configure `RECOVERY_SMTP_HOST`, `RECOVERY_SMTP_PORT` (465 or 587), `RECOVERY_SMTP_USER`, `RECOVERY_SMTP_PASSWORD` and `RECOVERY_MAIL_FROM` only in Supabase Edge secrets. Use an authorized sending mailbox and its provider's SMTP credentials or app password. Do not put these secrets in the desktop configuration or share them in chat. SMTP transport requires TLS. Until these settings exist, the buttons open the recovery screen but sending is disabled with a clear setup message. A registered contact email is required; accounts without one need administrator assistance.
+
+Eight-digit codes expire after ten minutes and allow five verification attempts. Only keyed hashes are stored. Request responses do not reveal whether an account exists; unknown addresses receive no email. Requests are limited per email and globally. Anonymous and authenticated clients cannot read recovery records or call the service-only RPCs. Codes are consumed atomically before username disclosure or password changes. Successful password reset invalidates application access-token versions, invalidates outstanding codes for the account and records an audit event. Account roles, center membership and suspended status do not change.
+
+Run `node tests/test_registration_edge.mjs`, the existing `tests/rls/test_policies.mjs` suite and central gateway tests. Before enabling email, test delivery and successful recovery using an explicitly approved test mailbox; neither SMTP delivery nor real password changes are exercised by these mock/in-memory tests.
 
 1. Create a Supabase project.
 2. Apply every file in `migrations` in filename order with the Supabase CLI or SQL editor. The profile/calibration migrations and platform-operations migration are all required for production.

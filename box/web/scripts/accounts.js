@@ -37,11 +37,10 @@ function renderAccounts() {
     <section>
       <div class="section-heading">
         <div><span>ACCESS CONTROL</span><h3>${t(staffOnly ? "직원 관리" : "계정 및 권한")}</h3></div>
-        <button id="toggleAccountCreate">${t(staffOnly ? "직원 등록" : "계정 추가")}</button>
       </div>
       <p id="accountsMessage" role="status">${escapeHtml(state.accountsMessage || t("권한 변경과 계정 정지는 다음 서버 요청부터 적용됩니다."))}</p>
 
-      <form id="accountFilters" class="op-toolbar">${U.field("search", t("검색"), accountView.search, { required: false })}${U.field("role", t("역할"), accountView.role, { required: false, options: [["", t("전체")], ...["PLATFORM_ADMIN", "CENTER_OWNER", "COACH", "MEMBER"].map(role => [role, roleLabel(role)])] })}${U.field("status", t("계정 상태"), accountView.status, { required: false, options: [["", t("전체")], ["ACTIVE", t("사용 중")], ["SUSPENDED", t("정지")]] })}<button>${t("조회")}</button></form>
+      <form id="accountFilters" class="op-toolbar">${U.field("search", t("검색"), accountView.search, { required: false })}${U.field("role", t("역할"), accountView.role, { required: false, options: [["", t("전체")], ...["PLATFORM_ADMIN", "CENTER_OWNER", "COACH", "MEMBER"].map(role => [role, roleLabel(role)])] })}${U.field("status", t("계정 상태"), accountView.status, { required: false, options: [["", t("전체")], ["ACTIVE", t("사용 중")], ["SUSPENDED", t("정지")]] })}<button type="submit">${t("조회")}</button><button type="button" id="toggleAccountCreate">${t(staffOnly ? "직원 등록" : "계정 추가")}</button></form>
       <div class="op-table-scroll" tabindex="0" role="region" aria-label="${t("로그인 계정 목록")}"><table class="accounts-table">
         <thead><tr><th>${t("계정")}</th><th>${t("센터")}</th><th>${t("역할")}</th><th>${t("상태")}</th>${staffOnly ? `<th>${t("비고")}</th>` : ""}<th class="op-manage-cell">${t("관리")}</th></tr></thead>
         <tbody>${rows || `<tr><td colspan="${staffOnly ? 6 : 5}">${t("표시할 계정이 없습니다.")}</td></tr>`}</tbody>

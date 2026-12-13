@@ -9,7 +9,7 @@ function fixture({analysisError=false,recordingError=false,retry=false}={}) {
   const state={activeSessionId:'round',activeSessionStartedAt:1,sessionBusy:false,sessions:[{id:'round'}],localRecordings:{},pendingSessionEnd:null,motionReportVersions:[1]};
   const context=vm.createContext({state,window:{MotionSession:{finishRound:()=>{finishes++;if(analysisError) throw new Error('analysis');return {version:1,duration_ms:500};}},RoundCoach:{show:(session,options)=>calls.push({popup:options.endReason})}},
     Date:{now:()=>2000},$:selector=>elements[selector]||=( {} ),clearTimeout:()=>{},clearInterval:()=>{},
-    setTimeout:callback=>{context.timerCallback=callback;return 1;},sessionDurationSecondsFromCenter:()=>1});
+    setTimeout:(callback,delay)=>{context.timerCallback=callback;context.timerDelay=delay;return 1;},sessionDurationSecondsFromCenter:()=>1});
   vm.runInContext(fs.readFileSync('web/scripts/i18n.js','utf8'),context);
   vm.runInContext(fs.readFileSync('web/scripts/session.js','utf8'),context);
   context.updateSessionControls=()=>{};
@@ -42,6 +42,28 @@ function fixture({analysisError=false,recordingError=false,retry=false}={}) {
     if(options.analysisError) assert.match(failed.elements['#sessionMessage'].textContent,/동작 분석 결과는 저장하지 못했습니다/);
   }
   const automatic=fixture();
+  const paused=fixture();
+  let pauseCalls=0, resumeCalls=0;
+  paused.context.window.MotionSession.pauseRound=()=>pauseCalls++;
+  paused.context.window.MotionSession.resumeRound=()=>resumeCalls++;
+  paused.context.sessionDurationSecondsFromCenter=()=>30;
+  paused.state.recorder={state:'recording',pause(){this.state='paused';},resume(){this.state='recording';}};
+  paused.context.toggleSessionPause();
+  assert.equal(paused.state.recorder.state,'paused');
+  paused.context.Date.now=()=>12000;
+  assert.equal(paused.context.sessionTimerText(),'00:01 / 00:30');
+  paused.context.toggleSessionPause();
+  assert.equal(paused.state.recorder.state,'recording');
+  assert.equal(paused.context.timerDelay,29000);
+  assert.equal(paused.state.sessionPausedSeconds,10);
+  assert.equal(pauseCalls,1);assert.equal(resumeCalls,1);
+  paused.context.Date.now=()=>14000;
+  assert.equal(paused.context.sessionTimerText(),'00:03 / 00:30');
+  paused.context.toggleSessionPause();
+  paused.context.Date.now=()=>24000;
+  await paused.context.stopSession();
+  assert.equal(paused.state.activeSessionId,'');
+  assert.equal(paused.state.sessionPausedAt,null);
   const legacy=fixture();
   legacy.state.motionReportVersions=[];
   await legacy.context.stopSession();
